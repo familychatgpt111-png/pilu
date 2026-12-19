@@ -32,7 +32,7 @@ Login, password e codici li inserisci sempre tu.
    - `https://www.googleapis.com/auth/gmail.modify` (leggere, segnare come letta, archiviare)
    - `https://www.googleapis.com/auth/gmail.send` (inviare le risposte che confermi)
    Premi **Aggiorna** e poi **Salva**.
-6. Sezione **Pubblico** > **Utenti di test** > **Aggiungi utenti**. Scrivi **ogni indirizzo** che qualcuno vorrà collegare: i tuoi, quelli di tuo papà (anche quello di lavoro), di tua mamma, di tua sorella. Massimo 100. Lascia lo stato **In test**: non serve la verifica di Google.
+6. Sezione **Pubblico** > **Pubblica app**. Stato attuale: **In produzione**, senza verifica. Chiunque può entrare con la sua Gmail, fino a 100 persone in tutto (limite di Google, non si azzera). Per superarlo serve la verifica di Google, a pagamento.
 7. Sezione **Client** > **Crea client**:
    - Tipo: **Applicazione web**. Nome: `Pilu web`.
    - **Origini JavaScript autorizzate**: aggiungi `http://localhost:5180` e l'indirizzo del punto 1 (solo la parte iniziale, es. `https://familychatgpt111-png.github.io`).
@@ -41,7 +41,7 @@ Login, password e codici li inserisci sempre tu.
 
 ## Permessi e limiti da sapere
 
-- **Schermata "Google non ha verificato questa app"**: compare al primo accesso perché l'app è privata. Si preme **Avanzate** > **Vai a Pilù** > **Continua** e si spuntano i permessi.
+- **Schermata "Google non ha verificato questa app"**: compare al primo accesso perché l'app non è verificata da Google. Si preme **Avanzate** > **Vai a Pilù** > **Continua** e si spuntano i permessi.
 - **Indirizzo non tra gli utenti di test**: Google blocca l'accesso. Basta aggiungerlo al punto 2.6.
 - **Mail di lavoro su Google Workspace** (Gmail con il dominio dell'azienda): l'amministratore IT dell'azienda può bloccare le app esterne. Se succede, deve autorizzare Pilù dalla console di amministrazione (Sicurezza > Controlli API > Controllo accesso app). Alcune aziende non lo permettono: in quel caso quell'account non si può collegare.
 - **Mail di lavoro non Gmail** (Outlook, Microsoft 365, Aruba, Libero e simili): oggi non si collegano. Si può impostare l'inoltro automatico verso una Gmail, oppure aspettare l'accesso con Microsoft (funzione futura).
