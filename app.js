@@ -2,7 +2,7 @@ import { GOOGLE_CLIENT_ID } from './config.js';
 import { riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
-// I token restano in memoria, mai salvati. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
+// L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
 const SCOPE = 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.send';
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const DEMO = new URLSearchParams(location.search).has('demo');
@@ -211,13 +211,35 @@ function vaiA(email) {
   attivo = email;
   ricerca = null;
   chiudiLettore();
+  mostraSalvate(); // subito le mail salvate di questo account, mai quelle dell'altro
   if (tokenAttivo() || DEMO) return avvia();
-  disegnaConti();
   chiediAccesso(email);
 }
+// Mostra l'app con le mail salvate dell'account attivo (anche senza connessione o con l'accesso scaduto).
+function mostraSalvate() {
+  messaggi = leggi('elenco', []);
+  corpi.clear();
+  fuoriPosto = [];
+  ultimoConto = attivo;
+  $('accesso').hidden = true; $('guscio').hidden = false;
+  disegnaConti();
+  disegna();
+}
+// Avviso in alto quando l'accesso a Google è scaduto: un tocco e si riprende, senza uscire dall'app.
+function disegnaCollegamento() {
+  const b = $('ricollega');
+  if (!b) return;
+  const serve = !DEMO && !$('guscio').hidden && !!attivo && !tokenAttivo();
+  b.hidden = !serve;
+  if (!serve) return;
+  const quando = leggi('elencoOra', 0);
+  b.querySelector('span').innerHTML = `<b>Collegamento a Google scaduto</b>${quando ? `Mail aggiornate alle ${esc(ora(quando))}` : 'Ricollega per vedere la posta'}`;
+}
+setInterval(disegnaCollegamento, 30e3);
 
 // Scollega un account: toglie permesso, elenco e tutti i suoi dati da questo dispositivo.
 function scollega(email) {
+  if (!confirm(`Scollegare ${email} da questo telefono?\n\nLe sue mail restano su Gmail. Qui si cancellano firma, cose da fare e impostazioni di questo account.`)) return;
   const t = conti.get(email)?.token;
   if (t && !DEMO) google.accounts.oauth2.revoke(t, () => {});
   conti.delete(email);
@@ -387,6 +409,8 @@ async function avvia({ conIntro = true } = {}) {
     if (attivo !== per) return; // nel frattempo è stato scelto un altro account: ci pensa il suo caricamento
     messaggi = nuovi;
     corpi.clear();
+    try { salva('elenco', nuovi); salva('elencoOra', Date.now()); } catch { /* spazio pieno: si va avanti senza copia */ }
+    navigator.setAppBadge?.(nuovi.filter((m) => m.labels.includes('UNREAD')).length).catch(() => {});
     if (primaVolta || fuoriPosto[0]?.conto !== attivo) fuoriPosto = [];
     if (intro) await intro.fine;
     $('accesso').hidden = true; $('guscio').hidden = false;
@@ -404,7 +428,10 @@ async function avvia({ conIntro = true } = {}) {
     else if (!localStorage.getItem('posta:permessiVisti')) { localStorage.setItem('posta:permessiVisti', '1'); setTimeout(apriPermessi, 900); }
     return true;
   } catch (e) {
-    if (attivo === per) errore(e.message === 'scaduto' ? 'L\'accesso è scaduto: tocca il tuo account per rientrare.' : 'Non riesco a leggere la posta. ' + e.message);
+    if (attivo === per) {
+      if (e.message === 'scaduto') disegnaCollegamento();
+      else errore(!navigator.onLine || e instanceof TypeError ? 'Sei senza connessione: ti mostro le mail salvate' : 'Non riesco a leggere la posta. ' + e.message);
+    }
     return false;
   } finally {
     disegnaRientro();
@@ -429,7 +456,8 @@ function tirare(stato, testo = '', quanto = 0) {
 }
 async function aggiornaPosta() {
   if (aggiornando) return;
-  if (!DEMO && !tokenAttivo()) { tirare('via'); return chiediAccesso(attivo); }
+  if (!DEMO && !tokenAttivo()) { tirare('via'); return chiediAccesso(attivo); } // il tocco o il gesto permettono di aprire Google
+  if (!navigator.onLine) { tirare('errore', 'Sei senza connessione', 1); setTimeout(() => tirare('via'), 1800); return; }
   aggiornando = true;
   tirare('lavora', 'Controllo la posta…', 1);
   const prima = new Set(messaggi.map((m) => m.id)), inizio = Date.now();
@@ -464,6 +492,20 @@ $('aggiorna').onclick = aggiornaPosta;
 // ---------- Sezioni ----------
 // Niente View Transitions: sul telefono le loro copie finivano sopra la barra in alto e quella in basso.
 function transizione(fn) { fn(); }
+// Tasto Indietro (Android, gesto, browser): prima chiude la mail aperta, poi torna a Oggi, poi esce.
+let guardia = false, ignoraPop = false;
+function sincronizzaIndietro() {
+  const serve = !$('guscio').hidden && (aperta !== null || scheda !== 'oggi');
+  if (serve && !guardia) { history.pushState({ pilu: 1 }, ''); guardia = true; }
+  else if (!serve && guardia) { guardia = false; ignoraPop = true; history.back(); }
+}
+addEventListener('popstate', () => {
+  if (ignoraPop) { ignoraPop = false; return; }
+  guardia = false;
+  if ($('finestraBozza').open) { $('finestraBozza').close(); return sincronizzaIndietro(); }
+  if (aperta !== null) chiudiLettore(); else if (scheda !== 'oggi') mostraScheda('oggi');
+  sincronizzaIndietro();
+});
 function mostraScheda(nome) {
   if (nome === scheda) return;
   scheda = nome;
@@ -474,6 +516,7 @@ function mostraScheda(nome) {
     p.classList.remove('mostra');
     if (!p.hidden) { void p.offsetWidth; p.classList.add('mostra'); }
   });
+  sincronizzaIndietro();
 }
 
 const ora = (d) => {
@@ -505,6 +548,7 @@ function disegna() {
   const f = document.activeElement, campo = f?.id && /^(INPUT|TEXTAREA)$/.test(f.tagName) && !['file', 'checkbox'].includes(f.type) ? f : null;
   const scritto = campo && { id: campo.id, v: campo.value, a: campo.selectionStart, b: campo.selectionEnd };
   ridisegna();
+  disegnaCollegamento();
   const n = scritto && $(scritto.id);
   if (n && n !== campo) { n.value = scritto.v; n.focus({ preventScroll: true }); try { n.setSelectionRange(scritto.a, scritto.b); } catch { /* campo senza cursore */ } }
 }
@@ -535,6 +579,7 @@ const mioNome = () => leggi('firma', '').trim() || partiNome().map((x) => (x.len
 function frasePilu(r, nuove) {
   const h = new Date().getHours();
   const ciao = `${h < 12 ? 'Buongiorno' : h < 18 ? 'Buon pomeriggio' : 'Buonasera'}${primoNome() ? ', ' + primoNome() : ''}.`;
+  if (!DEMO && !tokenAttivo() && !messaggi.length) return `${ciao} Tocca Ricollega qui sopra e ti mostro la posta`;
   if (fuoriPosto.length) return `${ciao} ${fuoriPosto.length === 1 ? 'Una mail che ti serve è finita fuori posto' : `${fuoriPosto.length} mail che ti servono sono finite fuori posto`}: ${fuoriPosto.length === 1 ? "te l'ho messa" : 'te le ho messe'} qui sotto`;
   if (!messaggi.length) return `${ciao} Questa settimana non è arrivato niente. Tutto tranquillo`;
   if (r.scadonoOggi.length) return r.scadonoOggi.length === 1 ? `${ciao} Oggi scade una cosa: te l'ho messa qui sotto` : `${ciao} Oggi scadono ${r.scadonoOggi.length} cose: te le ho messe qui sotto`;
@@ -584,14 +629,16 @@ async function cerca(q) {
   b.disabled = true; b.textContent = 'Cerco…';
   try {
     const parole = q.toLowerCase().split(/\s+/);
-    const risultati = DEMO
+    const soloQui = !DEMO && (!tokenAttivo() || !navigator.onLine); // senza Google cerco tra le mail salvate
+    if (soloQui) avviso(tokenAttivo() ? 'Senza connessione cerco solo tra le mail salvate' : 'Cerco tra le mail salvate. Per cercare in tutta Gmail ricollega Google', tokenAttivo() ? undefined : { etichetta: 'Ricollega', fn: () => chiediAccesso(attivo) });
+    const risultati = DEMO || soloQui
       ? messaggi.filter((m) => parole.every((p) => `${m.from} ${m.subject} ${m.snippet}`.toLowerCase().includes(p)))
       : await segnaRisposte(await leggiMail(q, 25), per);
     if (attivo !== per) return;
     ricerca = { q, risultati };
     transizione(() => disegnaPosta());
   } catch (e) {
-    avviso(e.message === 'scaduto' ? 'Accesso scaduto: tocca il tuo account in alto per rientrare' : 'Ricerca non riuscita, riprova');
+    avviso(e instanceof TypeError ? 'Sei senza connessione: riprova quando torna' : 'Ricerca non riuscita, riprova');
     b.disabled = false; b.textContent = 'Cerca';
   }
 }
@@ -647,6 +694,7 @@ async function apriMail(id, da) {
   if (!m) return;
   aperta = id;
   tonoScelto = null;
+  sincronizzaIndietro();
   document.querySelectorAll('.mail').forEach((li) => li.classList.toggle('scelta', li.dataset.apri === id));
   const quando = new Date(m.date).toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
   const copia = altriDestinatari(m, attivo);
@@ -681,7 +729,9 @@ async function apriMail(id, da) {
     $('corpoMail').textContent = testo;
     if (!tonoScelto) disegnaRisposte(m); // con il testo intero il tono si capisce meglio
   } catch (e) {
-    if (aperta === id) $('corpoMail').textContent = e.message === 'scaduto' ? 'L\'accesso è scaduto: tocca il tuo account in alto per rientrare.' : m.snippet;
+    if (aperta !== id) return;
+    $('corpoMail').textContent = m.snippet;
+    if (e.message === 'scaduto' || !navigator.onLine || e instanceof TypeError) $('corpoMail').insertAdjacentHTML('beforeend', `<p class="nota">Questo è solo l'inizio della mail. ${e.message === 'scaduto' ? '<button class="link" data-ricollega="1">Ricollegati a Google</button> per leggerla tutta' : 'Senza connessione non posso scaricarla tutta'}</p>`);
   }
 }
 let lettoreDa = null;
@@ -694,11 +744,19 @@ function chiudiLettore() {
   document.querySelectorAll('.mail.scelta').forEach((li) => li.classList.remove('scelta'));
   setTimeout(() => { if (aperta === null) { l.hidden = true; $('velo').hidden = true; } }, ridotto() ? 0 : 480);
   lettoreDa?.focus?.({ preventScroll: true });
+  sincronizzaIndietro();
 }
 $('velo').onclick = chiudiLettore;
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('finestraBozza').open) chiudiLettore(); });
 
+// Azioni che cambiano Gmail: con l'accesso scaduto chiedo di ricollegarsi invece di fallire.
+function serveAccesso() {
+  if (DEMO || tokenAttivo()) return false;
+  avviso('Per farlo ricollega Google', { etichetta: 'Ricollega', fn: () => chiediAccesso(attivo) });
+  return true;
+}
 function archivia(id) {
+  if (serveAccesso()) return;
   const m = trova(id);
   if (!m) return;
   chiudiLettore();
@@ -743,7 +801,7 @@ function archivia(id) {
     if (!oriz) return;
     appenaTrascinata = true; setTimeout(() => (appenaTrascinata = false), 50);
     m.classList.remove('scorre');
-    if (dx < -110) {
+    if (dx < -110 && !serveAccesso()) {
       m.style.transform = 'translateX(-110%)'; m.style.opacity = '0';
       setTimeout(() => archivia(m.dataset.apri), 200);
     } else { m.style.transform = ''; m.style.removeProperty('--forza'); }
@@ -896,6 +954,7 @@ function sezioneFuoriPosto() {
 }
 
 function rimettiInPosta(id) {
+  if (serveAccesso()) return;
   const m = fuoriPosto.find((x) => x.id === id);
   if (!m) return;
   chiudiLettore();
@@ -1052,7 +1111,7 @@ async function controllaNuove() {
   if (!leggi('auto', false)) return clearInterval(timerAuto);
   if (!DEMO && !tokenAttivo()) {
     clearInterval(timerAuto);
-    return notifica('Risposta automatica in pausa', 'L\'accesso a Google è scaduto. Apri Pilù e tocca il tuo account per riattivarla.', 'pausa');
+    return notifica('Risposta automatica in pausa', 'L\'accesso a Google è scaduto. Apri Pilù e tocca Ricollega per riattivarla.', 'pausa');
   }
   try {
     if (DEMO) demoArrivata = true;
@@ -1318,6 +1377,7 @@ document.addEventListener('click', (e) => {
   else if (d.bozzaAuto) apriBozza(d.bozzaAuto, -2);
   else if (d.permessi) apriPermessi();
   else if (d.guida) apriGuida();
+  else if (d.ricollega) chiediAccesso(attivo);
   else if (d.perm) chiediPermesso(d.perm);
   else if (d.passi) { const el = $(d.passi); el.hidden = !el.hidden; }
   else if (d.archivia) archivia(d.archivia);
@@ -1431,12 +1491,19 @@ function demo() {
   ];
 }
 
-// Se l'ultimo account usato ha ancora l'accesso valido, si entra subito, senza scegliere la mail e senza intro.
-{
+// Come ogni app: se su questo dispositivo c'è un account, si entra subito nell'app con le mail salvate.
+// La schermata di accesso compare solo quando non c'è nessun account (primo uso o tutti scollegati).
+if (elencoConti().length) {
   const ultimo = localStorage.getItem(CHIAVE_ULTIMO);
-  if (ultimo && elencoConti().includes(ultimo) && (DEMO || tokenDi(ultimo))) {
-    attivo = ultimo;
-    if (DEMO) conti.set(ultimo, { token: 'prova', scade: Infinity });
-    avvia({ conIntro: false });
-  }
+  attivo = elencoConti().includes(ultimo) ? ultimo : elencoConti()[0];
+  if (DEMO) conti.set(attivo, { token: 'prova', scade: Infinity });
+  piluPronto.then(() => {
+    const online = DEMO || tokenAttivo();
+    if (leggi('elenco', null) || !online) mostraSalvate(); // con l'elenco salvato si vede subito; senza, Pilù mostra che sta ritirando la posta
+    if (online) avvia({ conIntro: false });
+  });
 }
+
+// Connessione: lo dico una volta, e quando torna aggiorno da solo.
+addEventListener('offline', () => { if (!$('guscio').hidden) avviso('Sei senza connessione: ti mostro le mail salvate'); });
+addEventListener('online', () => { if (!$('guscio').hidden && (DEMO || tokenAttivo())) aggiornaPosta(); });

@@ -705,3 +705,11 @@ dialog::backdrop { background: rgba(30, 27, 58, 0.35); backdrop-filter: blur(3px
 #finestraGuida .permesso { padding: 10px 12px; font-size: 15px; line-height: 1.4; }
 #finestraGuida .permesso-ico { width: 32px; height: 32px; border-radius: 10px; }
 #finestraGuida .azioni { position: sticky; bottom: 0; background: var(--superficie); padding-top: 8px; }
+.ricollega { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; padding: 12px 12px 12px 16px; border-radius: 18px; background: var(--superficie); box-shadow: inset 0 0 0 1.5px var(--linea); font-size: 15px; line-height: 1.4; }
+.ricollega span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ricollega button { flex-shrink: 0; }
+#corpoMail .nota { margin-top: 16px; }
+#corpoMail .nota .link { display: inline; padding: 0; min-height: 0; font: inherit; color: var(--accento-scuro); text-decoration: underline; text-underline-offset: 2px; }
+.ricollega b { display: block; font-weight: 600; }
+.ricollega span { font-size: 14px; color: var(--sec); }
+.ricollega span b { color: var(--testo); font-size: 15px; }
