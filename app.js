@@ -126,7 +126,10 @@ function chiediAccesso(email = '') {
   $('errore').textContent = '';
   if (DEMO) return entraDemo(email);
   if (!window.google?.accounts?.oauth2) return errore('Google non risponde. Controlla la connessione e riprova.');
-  if (GOOGLE_CLIENT_ID.startsWith('INSERISCI')) return errore('Manca l\'ID client di Google: segui la guida e incollalo in config.js.');
+  if (GOOGLE_CLIENT_ID.startsWith('INSERISCI')) {
+    $('errore').innerHTML = 'Pilù non è ancora collegata a Google: tra poco potrai entrare con la tua Gmail. Intanto puoi <a href="?demo">provarla con mail di esempio</a>.';
+    return;
+  }
   client ??= google.accounts.oauth2.initTokenClient({
     client_id: GOOGLE_CLIENT_ID,
     scope: SCOPE,
