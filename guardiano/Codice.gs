@@ -12,6 +12,7 @@ function doPost(e) {
     var percorso = String(d.percorso || '');
     // solo l'elenco dei modelli e i riassunti: nient'altro passa
     if (percorso !== '/models?pageSize=200' && !/^\/models\/gemini-[\w.-]+:generateContent$/.test(percorso)) return risposta(400, 'percorso');
+    if (String(d.corpo || '').length > 40000) return risposta(413, 'troppo lungo'); // una mail riassunta sta sotto i 15.000 caratteri
     var chi = verifica(d.tipo, String(d.token || ''));
     if (!chi) return risposta(401, 'accesso');
     if (!conta(chi, d.tipo === 'demo' ? DEMO_AL_GIORNO : AL_GIORNO)) return risposta(429, 'limite di oggi');
