@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID } from './config.js?v=32';
-import * as ms from './outlook.js?v=32';
-import * as ai from './gemini.js?v=32';
-import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=32';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID } from './config.js?v=33';
+import * as ms from './outlook.js?v=33';
+import * as ai from './gemini.js?v=33';
+import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=33';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -1611,9 +1611,11 @@ function disegnaPermessi() {
 const GUIDA = [
   ['oggi', 'Oggi', 'Chi aspetta una tua risposta e cosa scade oggi'],
   ['posta', 'Posta', 'Tutte le mail, le importanti in alto. Scorri una mail a sinistra per archiviarla'],
+  ['lampo', 'Riassunto', 'Ogni mail ti dice cosa chiede e cosa devi fare. Con Gemini è ancora più preciso'],
   ['matita', 'Rispondere', 'Apri una mail e scegli cosa dire: scrivo io il testo, tu lo controlli e lo invii'],
   ['attivita', 'Da fare', 'Le cose che le mail ti chiedono. Tocca il cerchio quando le hai fatte'],
   ['aggiorna', 'Mail nuove', 'Tira giù la pagina per controllare se è arrivato qualcosa'],
+  ['piu', 'Più account', 'Gmail, Outlook e Hotmail insieme: tocca Aggiungi account in alto'],
 ];
 function apriGuida() {
   $('guidaLista').innerHTML = GUIDA.map(([ico, t, d]) => `<li class="permesso"><span class="permesso-ico">${icona(ico)}</span><span class="permesso-testo"><b>${t}</b><span class="sec">${d}</span></span></li>`).join('');
