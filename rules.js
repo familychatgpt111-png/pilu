@@ -236,3 +236,120 @@ export function serveFuoriPosto(m, { noti = [], importanti = [], oggi = new Date
   if (trovaScadenza(m, oggi)) return 'ha una scadenza';
   return null;
 }
+
+// ---------- "In breve": cose utili trovate nel testo di una mail ----------
+const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+const accenti = (t) => t.replace(/\b(lune|marte|mercole|giove|vener)di\b/g, '$1dì');
+const NUM = String.raw`\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?`;
+
+// Giorno nominato in una frase (oggi, domani, giovedì, 28/12, 28 dicembre), o null.
+function giornoIn(f, oggi) {
+  const base = giorno(oggi);
+  if (/\bdopodomani\b/.test(f)) return new Date(base.getTime() + 2 * 864e5);
+  if (/\bdomani\b/.test(f)) return new Date(base.getTime() + 864e5);
+  const s = f.match(/\b(domenica|lunedì|martedì|mercoledì|giovedì|venerdì|sabato)(?![a-zà-ù])/); // \b non vale dopo una lettera accentata
+  if (s) return new Date(base.getTime() + (((GIORNI.indexOf(s[1]) - base.getDay() + 7) % 7) || 7) * 864e5);
+  const d = f.match(/\b(\d{1,2})[\/.](\d{1,2})(?:[\/.](\d{2,4}))?\b/) || f.match(new RegExp(String.raw`\b(\d{1,2})\s+(${MESI.join('|')})(?:\s+(\d{4}))?\b`));
+  if (d) {
+    const mese = isNaN(d[2]) ? MESI.indexOf(d[2]) : Number(d[2]) - 1;
+    const anno = d[3] ? Number(d[3].length === 2 ? '20' + d[3] : d[3]) : base.getFullYear();
+    const data = new Date(anno, mese, Number(d[1]));
+    if (isNaN(data) || mese < 0 || mese > 11 || Number(d[1]) > 31) return null;
+    if (!d[3] && data < base) data.setFullYear(anno + 1);
+    return data;
+  }
+  if (/\b(oggi|stasera|stamattina)\b/.test(f)) return base;
+  return null;
+}
+
+// Appuntamento: un giorno e un'ora nella stessa frase ("giovedì alle 15", "domani dalle 8 alle 18").
+export function trovaAppuntamento(testoMail, oggi = new Date()) {
+  for (const f of accenti(testoMail.toLowerCase()).split(/[\n!?;]|\.(?!\d)/)) {
+    const o = f.match(/\b(?:alle|ore|dalle)\s+(?:ore\s+)?(\d{1,2})(?:[:.](\d{2}))?(?!\d|\s*(?:€|euro|%|giorni|minuti))/);
+    if (!o || Number(o[1]) > 23) continue;
+    const g = giornoIn(f, oggi);
+    if (!g) continue;
+    const inizio = new Date(g.getFullYear(), g.getMonth(), g.getDate(), Number(o[1]), Number(o[2] || 0));
+    const fino = f.match(/\bdalle\s+\d{1,2}(?:[:.]\d{2})?\s+alle\s+(\d{1,2})(?:[:.](\d{2}))?/);
+    const fine = fino && Number(fino[1]) > Number(o[1]) ? new Date(inizio.getFullYear(), inizio.getMonth(), inizio.getDate(), Number(fino[1]), Number(fino[2] || 0)) : new Date(inizio.getTime() + 36e5);
+    if (inizio < oggi - 36e5) continue; // già passato
+    return { inizio, fine };
+  }
+  return null;
+}
+
+export function estrai(testoMail, oggi = new Date()) {
+  const t = testoMail || '';
+  const importi = [...new Set([...t.matchAll(new RegExp(String.raw`€\s?(${NUM})|(${NUM})\s?(?:€|euro\b|eur\b)`, 'gi'))]
+    .map((x) => (x[1] || x[2]))
+    .filter((n) => !/^0+(,0+)?$/.test(n))
+    .map((n) => `${n.includes(',') ? n : n + ',00'} €`))].slice(0, 2);
+  const ibanRe = /\bIT\s?\d{2}\s?[A-Z]\s?(?:\d\s?){10}(?:[0-9A-Z]\s?){11}[0-9A-Z]\b/;
+  const iban = t.match(ibanRe)?.[0].replace(/\s/g, '') || null;
+  const telefoni = [...new Set([...t.replace(ibanRe, ' ').matchAll(/(?<![\d\w/.,])(?:\+39[\s.]?)?(?:3\d{2}|0\d{1,3})(?:[\s.]?\d){6,8}(?![\d,])/g)]
+    .map((x) => x[0].trim()).filter((x) => { const n = x.replace(/\D/g, '').replace(/^39(?=\d{9,})/, ''); return n.length >= 9 && n.length <= 11; }))].slice(0, 2);
+  const codice = t.match(/\b(?:codice(?: di (?:verifica|accesso|conferma))?|code|otp|pin)\b[^\d\n]{0,25}?(\d{4,8})\b/i)?.[1] || null;
+  const scadenza = trovaScadenza({ subject: '', snippet: t }, oggi);
+  return { importi, telefoni, codice, iban, scadenza, appuntamento: trovaAppuntamento(t, oggi) };
+}
+
+// Sollecito gentile per una mail tua rimasta senza risposta.
+const SOLLECITI = {
+  lei: 'le scrivo per sapere se ha avuto modo di leggere la mia ultima mail. Resto in attesa di un suo riscontro.',
+  collega: 'ti scrivo per sapere se hai avuto modo di leggere la mia ultima mail. Fammi sapere quando puoi.',
+  amico: 'hai visto il mio messaggio? Fammi sapere quando riesci.',
+};
+export const sollecito = (m, { tono = 'collega', mioNome = '', ora = new Date() } = {}) =>
+  componi({ ...m, date: ora.getTime() }, SOLLECITI[tono] || SOLLECITI.collega, { tono, mioNome, ora });
+
+// ---------- Riassunto al volo: cosa vogliono e cosa devi fare ----------
+const RICHIESTA = /\b(puoi|potresti|potrebbe|può|potete|mi mandi|mandami|inviami|mi invii|conferma|confermi|confermarmi|fammi sapere|mi fai sapere|mi faccia sapere|ti chiedo|le chiedo|vi chiedo|vorrei|chied\w*|richiest\w*|mi serve|ci serve|servirebbe|ricordati|devi|dovresti|deve|entro|attendo|aspetto)\b|\?/i;
+const SALUTI = /^(ciao|buongiorno|buonasera|gentile|salve|caro|cara|egregio|spettabile)\b[^,.!?]*[,!]?\s*/i;
+const frasi = (t) => t.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+/).map((f) => f.replace(SALUTI, '').trim()).filter((f) => f.length > 8);
+const taglia = (f, n = 150) => (f.length > n ? f.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : f);
+const quandoBreve = (d, oggi) => {
+  const giorni = Math.round((giorno(d) - giorno(oggi)) / 864e5);
+  return giorni === 0 ? 'oggi' : giorni === 1 ? 'domani' : giorni > 1 && giorni < 7 ? GIORNI[d.getDay()] : `il ${d.getDate()}/${d.getMonth() + 1}`;
+};
+
+export function riassuntoMail(m, corpo = '', oggi = new Date()) {
+  const t = corpo || m.snippet || '';
+  const nome = m.from.split('<')[0].replace(/"/g, '').trim() || m.fromEmail;
+  const vogliono = frasi(t).filter((f) => RICHIESTA.test(f)).slice(0, 2).map((f) => taglia(f.charAt(0).toUpperCase() + f.slice(1)));
+  const cosa = t.match(/\b(?:mandarmi|inviarmi|mandami|inviami|mi mandi|mi invii|mandarci|inviarci)\s+(?:entro\s+\S+\s+)?((?:il|lo|la|i|gli|le|un|una|l')\s?[^?.,;!\n]{2,45}?)(?=\s+(?:per|entro|così|cosi|appena|quando)\b|[?.,;!\n]|$)/i)?.[1];
+  const e = estrai(`${m.subject}\n${t}`, oggi);
+  const entro = e.scadenza ? ` entro ${quandoBreve(e.scadenza, oggi)}` : '';
+  const tl = `${m.subject} ${t}`.toLowerCase();
+  const chiede = aspettaRisposta({ ...m, snippet: t });
+  let fare;
+  if (isNewsletter(m)) fare = 'Niente: è una newsletter o una promozione';
+  else if (m.risposto) fare = e.scadenza ? `Hai già risposto. Ricorda la scadenza${entro}` : 'Niente: hai già risposto';
+  else if (e.importi.length && /pagar|bonific|fattur|bollett|rata|saldo|scad/.test(tl)) fare = `Pagare ${e.importi[0]}${entro}`;
+  else if (e.appuntamento && /confermi|confermar|conferma|ci sei|ci siete|va bene/.test(tl)) fare = `Confermare l'appuntamento di ${quandoBreve(e.appuntamento.inizio, oggi)} alle ${e.appuntamento.inizio.getHours()}${e.appuntamento.inizio.getMinutes() ? ':' + String(e.appuntamento.inizio.getMinutes()).padStart(2, '0') : ''}`;
+  else if (/preventivo/.test(tl) && chiede) fare = `Mandare il preventivo a ${nome}${entro}`;
+  else if (cosa) fare = `Mandare ${cosa.trim()} a ${nome}${entro}`;
+  else if (/ritir|passare a prendere|è pront|sono pront/.test(tl)) fare = `Passare a ritirare${entro}`;
+  else if (/rinnov/.test(tl)) fare = `Decidere se rinnovare${entro}`;
+  else if (chiede) fare = `Rispondere a ${nome}${entro}`;
+  else if (e.scadenza) fare = `Ricordarti la scadenza: ${quandoBreve(e.scadenza, oggi)}`;
+  else if (automatica(m)) fare = 'Niente: è un avviso automatico';
+  else fare = 'Niente di urgente: è per informarti';
+  return { vogliono, fare, urgente: !!e.scadenza && giorno(e.scadenza) <= giorno(oggi), daFare: !/^Niente/.test(fare) };
+}
+
+// ---------- Come rispondi: mail che chiedevano una risposta, quante ne hai date e quanto ci hai messo ----------
+export function efficienza(messaggi) {
+  const vere = messaggi.filter((m) => !isNewsletter(m) && !automatica(m));
+  const risposte = vere.filter((m) => m.risposto);
+  const inAttesa = vere.filter(aspettaRisposta).length;
+  const chiedevano = risposte.length + inAttesa;
+  const tempi = risposte.map((m) => m.tempo).filter((t) => t > 0).sort((a, b) => a - b);
+  // mediana: una sola risposta lentissima non rovina la media
+  const tempoMedio = tempi.length ? (tempi.length % 2 ? tempi[(tempi.length - 1) / 2] : (tempi[tempi.length / 2 - 1] + tempi[tempi.length / 2]) / 2) : null;
+  const perc = chiedevano ? Math.round((risposte.length / chiedevano) * 100) : 0;
+  // Voto da 0 a 100: conta di più rispondere (60%), poi la velocità (40%).
+  const velocita = tempoMedio === null ? null : tempoMedio <= 36e5 ? 100 : tempoMedio <= 6 * 36e5 ? 85 : tempoMedio <= 864e5 ? 65 : tempoMedio <= 3 * 864e5 ? 40 : 15;
+  const voto = chiedevano ? Math.round(velocita === null ? perc : perc * 0.6 + velocita * 0.4) : 0;
+  const livello = voto >= 90 ? 'Campione della posta' : voto >= 75 ? 'Molto bravo' : voto >= 60 ? 'Bravo' : voto >= 40 ? 'Puoi fare meglio' : 'Hai parecchie mail arretrate';
+  return { chiedevano, risposte: risposte.length, inAttesa, perc, tempoMedio, entroGiorno: tempi.filter((t) => t <= 864e5).length, voto, livello };
+}

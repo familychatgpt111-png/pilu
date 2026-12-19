@@ -119,3 +119,50 @@ test('da quanto aspetta una risposta', () => {
   assert.ok(priorita(mail({ snippet: 'Mi fai sapere?', date: tre }), [], oggi).motivi.includes('ti aspetta da 3 giorni'));
   assert.ok(priorita(mail({ snippet: 'Mi fai sapere?', date: tre }), [], oggi).punti > priorita(mail({ snippet: 'Mi fai sapere?', date: ieri }), [], oggi).punti);
 });
+
+test('in breve: importi, telefoni, codici, appuntamenti', async () => {
+  const { estrai, trovaAppuntamento, sollecito } = await import('./rules.js');
+  const e = estrai('La fattura n. 245 di 1.240,00 euro scade il 28/12. Bonifico su IT60 X054 2811 1010 0000 0123 456. Per info chiama 045 1234567 o +39 333 1234567.', oggi);
+  assert.deepEqual(e.importi, ['1.240,00 €']);
+  assert.equal(e.iban, 'IT60X0542811101000000123456');
+  assert.deepEqual(e.telefoni, ['045 1234567', '+39 333 1234567']);
+  assert.equal(e.scadenza.getDate(), 28);
+  assert.equal(estrai('Il tuo codice di verifica è 482913', oggi).codice, '482913');
+  assert.equal(estrai('Importo 84,20 euro', oggi).importi[0], '84,20 €');
+  const a = trovaAppuntamento('Può confermarmi l\'appuntamento di giovedì alle 15 presso il vostro ufficio?', oggi);
+  assert.equal(a.inizio.getDay(), 4); assert.equal(a.inizio.getHours(), 15); assert.equal(a.inizio.getDate(), 17);
+  const b = trovaAppuntamento('Può passare a ritirarla entro domani, dalle 8 alle 18.', oggi);
+  assert.equal(b.inizio.getHours(), 8); assert.equal(b.fine.getHours(), 18);
+  assert.equal(trovaAppuntamento('Ci vediamo alle 15', oggi), null); // senza giorno non indovino
+  assert.equal(estrai('Sconto del 30% solo oggi', oggi).importi.length, 0);
+  assert.ok(sollecito({ from: 'Mario Rossi <m@r.it>', subject: 'x', date: 0 }, { tono: 'collega' }).includes('hai avuto modo'));
+  assert.ok(!sollecito({ from: 'Mario Rossi <m@r.it>', subject: 'x', date: 0 }, { tono: 'collega' }).includes('ritardo'));
+});
+
+test('riassunto al volo', async () => {
+  const { riassuntoMail } = await import('./rules.js');
+  const r1 = riassuntoMail(mail({ from: 'Giulia Ferri <g@f.it>', subject: 'Richiesta preventivo impianto' }), 'Buongiorno, le scrivo per chiederle un preventivo per l\'impianto. Potrebbe inviarmelo entro venerdì? Resto a disposizione.', oggi);
+  assert.equal(r1.fare, 'Mandare il preventivo a Giulia Ferri entro venerdì');
+  assert.ok(r1.vogliono[0].startsWith('Le scrivo per chiederle un preventivo'));
+  assert.equal(riassuntoMail(mail({ from: 'Sara Conti <s@c.it>', subject: 'Documenti' }), 'Ciao, puoi mandarmi entro oggi le schede tecniche per il cliente Ferri? Grazie!', oggi).fare, 'Mandare le schede tecniche a Sara Conti entro oggi');
+  const r2 = riassuntoMail(mail({ from: 'Fornitore <a@f.it>', subject: 'Fattura n. 245' }), 'La fattura di 1.240,00 euro scade il 28/12.', oggi);
+  assert.equal(r2.fare, 'Pagare 1.240,00 € entro il 28/12');
+  const r3 = riassuntoMail(mail({ from: 'Paolo <p@v.it>', subject: 'Appuntamento' }), 'Può confermarmi l\'appuntamento di giovedì alle 15?', oggi);
+  assert.equal(r3.fare, 'Confermare l\'appuntamento di domani alle 15');
+  assert.ok(!riassuntoMail(mail({ subject: 'Sconti', labels: ['CATEGORY_PROMOTIONS'] }), 'Solo oggi', oggi).daFare);
+});
+
+test('come rispondi', async () => {
+  const { efficienza } = await import('./rules.js');
+  const e = efficienza([
+    mail({ risposto: true, lastFromMe: true, tempo: 36e5 }),
+    mail({ risposto: true, lastFromMe: true, tempo: 3 * 36e5 }),
+    mail({ risposto: true, lastFromMe: true, tempo: 2 * 864e5 }),
+    mail({ snippet: 'Mi fai sapere?' }),
+    mail({ snippet: 'Offerta', labels: ['CATEGORY_PROMOTIONS'] }),
+  ]);
+  assert.deepEqual([e.chiedevano, e.risposte, e.inAttesa, e.perc, e.tempoMedio, e.entroGiorno], [4, 3, 1, 75, 3 * 36e5, 2]);
+  assert.equal(e.voto, 79); // 75*0.6 + 85*0.4
+  assert.equal(e.livello, 'Molto bravo');
+  assert.equal(efficienza([]).chiedevano, 0);
+});

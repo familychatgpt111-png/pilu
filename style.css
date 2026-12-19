@@ -725,3 +725,77 @@ dialog::backdrop { background: rgba(30, 27, 58, 0.35); backdrop-filter: blur(3px
 .promo .lista { box-shadow: none; padding-top: 0; }
 .promo .mail { opacity: 0.85; }
 .conti { scroll-padding-inline: 16px; }
+/* Riassunto al volo */
+.riassumi { display: flex; align-items: center; gap: 12px; width: 100%; margin: 4px 0 20px; padding: 14px 16px; border-radius: 18px; background: var(--superficie); box-shadow: var(--ombra); color: var(--testo); text-align: left; }
+.riassumi > .ico:first-child { width: 36px; height: 36px; padding: 8px; border-radius: 12px; background: var(--accento-chiaro); color: var(--accento-scuro); }
+.riassumi span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.riassumi small { color: var(--sec); font-size: 13px; }
+.riassumi > .ico:last-child { color: var(--sec); }
+.mail-fare { display: flex; align-items: flex-start; gap: 6px; margin: 2px 0 0; font-size: 14px; font-weight: 600; color: var(--accento-scuro); }
+.mail-fare .ico { width: 16px; height: 16px; margin-top: 2px; }
+.in-breve { margin: 0 0 16px; padding: 16px; border-radius: 18px; background: var(--superficie); box-shadow: inset 0 0 0 1.5px var(--linea); }
+.in-breve h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 15px; }
+.in-breve h3 .ico { width: 18px; height: 18px; color: var(--accento-scuro); }
+.breve-etichetta { margin: 10px 0 2px; font-size: 12px; font-weight: 600; color: var(--sec); }
+.breve-frase { margin: 0 0 4px; font-size: 15px; line-height: 1.45; }
+.breve-fare { margin: 0; font-size: 16px; font-weight: 600; color: var(--accento-scuro); }
+.breve-fare.niente { color: var(--sec); font-weight: 500; }
+.in-breve ul { list-style: none; margin: 12px 0 0; padding: 12px 0 0; border-top: 1px solid var(--linea); display: grid; gap: 10px; }
+.in-breve li { display: flex; align-items: center; gap: 10px; }
+.in-breve li > .ico { width: 18px; height: 18px; color: var(--sec); }
+.in-breve li > span { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.in-breve li small { font-size: 12px; color: var(--sec); }
+.in-breve li b { font-weight: 600; font-size: 15px; }
+.in-breve .chip { flex-shrink: 0; text-decoration: none; }
+.fatto-ok { font-size: 13px; color: #17725c; font-weight: 600; }
+.riassunto-lista { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.riass { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border-radius: 16px; background: var(--superficie-2); }
+.riass.urgente { box-shadow: inset 3px 0 0 #d9486e; }
+.riass > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.riass-vuole { font-size: 14px; line-height: 1.4; color: var(--sec); overflow-wrap: anywhere; }
+.riass-fare { display: flex; gap: 6px; align-items: flex-start; font-size: 14px; font-weight: 600; color: var(--accento-scuro); }
+.riass-fare .ico { width: 16px; height: 16px; margin-top: 2px; flex-shrink: 0; }
+.riass .chip { flex-shrink: 0; align-self: center; }
+#finestraRiassunto .azioni { position: sticky; bottom: 0; background: var(--superficie); padding-top: 8px; }
+/* Aspetti tu una risposta */
+#sez-attese { margin-bottom: 24px; }
+.attesa { display: flex; align-items: center; gap: 12px; padding: 12px; }
+.attesa + .attesa { border-top: 1px solid var(--linea); }
+.attesa-testo { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.attesa-testo .mail-oggetto { margin: 0; }
+.attesa-azioni { display: flex; flex-direction: column; align-items: center; gap: 2px; flex-shrink: 0; }
+.attesa-azioni .link { font-size: 13px; padding: 8px; min-height: 36px; }
+/* Come rispondi */
+.efficienza { margin-top: 24px; }
+.eff-card { display: flex; align-items: center; gap: 16px; padding: 16px; border-radius: 22px; background: var(--superficie); box-shadow: var(--ombra); }
+.eff-anello { position: relative; width: 88px; height: 88px; flex-shrink: 0; }
+.eff-anello svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.eff-anello circle { fill: none; stroke-width: 8; stroke-linecap: round; }
+.eff-fondo { stroke: var(--accento-chiaro); }
+.eff-valore { stroke: var(--accento); stroke-dasharray: var(--tot); stroke-dashoffset: var(--tot); transition: stroke-dashoffset 1100ms cubic-bezier(0.22, 1, 0.36, 1); }
+.vista .eff-valore { stroke-dashoffset: var(--fine); }
+.eff-anello b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 20px; font-variant-numeric: tabular-nums; }
+.eff-testo { flex: 1; min-width: 0; }
+.eff-titolo { margin: 0 0 2px; font-weight: 600; font-size: 16px; }
+.eff-testo .piccolo { margin: 0; }
+.eff-trend { display: inline-block; margin-top: 6px; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+.eff-trend.su { background: var(--menta); color: #17725c; }
+.eff-trend.giu { background: var(--rosa); color: #a3264a; }
+.eff-righe { margin-top: 8px; padding: 4px 16px; border-radius: 22px; background: var(--superficie); box-shadow: var(--ombra); }
+.eff-riga { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; padding: 12px 0; font-size: 15px; }
+.eff-riga + .eff-riga { border-top: 1px solid var(--linea); }
+.eff-riga b { font-variant-numeric: tabular-nums; }
+.eff-barra { grid-column: 1 / -1; display: block; height: 6px; border-radius: 3px; background: var(--accento-chiaro); overflow: hidden; }
+.eff-barra i { display: block; height: 100%; width: var(--w); border-radius: 3px; background: var(--accento); transform: scaleX(0); transform-origin: left; transition: transform 1100ms 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+.vista .eff-barra i { transform: scaleX(1); }
+@media (prefers-reduced-motion: reduce) { .eff-valore, .eff-barra i { transition: none; } }
+.eff-anello b { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; font-size: 24px; }
+.eff-anello b small { margin-top: 2px; font-size: 11px; font-weight: 500; color: var(--sec); }
+.livello-alto .eff-valore { stroke: #2aa37f; }
+.livello-alto .eff-fondo { stroke: var(--menta); }
+.livello-basso .eff-valore { stroke: #d9486e; }
+.livello-basso .eff-fondo { stroke: var(--rosa); }
+.eff-voto { margin: 0; font-size: 12px; font-weight: 600; color: var(--sec); }
+.vista .eff-anello { animation: eff-salta 600ms 1000ms var(--molla) both; }
+@keyframes eff-salta { 0%, 100% { transform: scale(1); } 40% { transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { .vista .eff-anello { animation: none; } }

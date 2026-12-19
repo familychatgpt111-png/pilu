@@ -1,5 +1,5 @@
 import { GOOGLE_CLIENT_ID } from './config.js';
-import { giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=28';
+import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=29';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -15,7 +15,8 @@ let aperta = null;
 let tonoScelto = null;
 let ricerca = null; // { q, risultati }
 const corpi = new Map();
-let fuoriPosto = []; // mail utili finite nello spam o fuori da Posta in arrivo: { ...mail, dove, perche }
+let fuoriPosto = [];
+let attese = []; // mail tue senza risposta da almeno 2 giorni // mail utili finite nello spam o fuori da Posta in arrivo: { ...mail, dove, perche }
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -44,7 +45,7 @@ const elencoConti = () => {
 const salvaConti = (l) => localStorage.setItem(CHIAVE_CONTI, JSON.stringify([...new Set(l)]));
 const tokenDi = (email) => { const c = conti.get(email); return c && c.scade > Date.now() ? c.token : null; };
 const tokenAttivo = () => tokenDi(attivo);
-const trova = (id) => messaggi.find((x) => x.id === id) || ricerca?.risultati.find((x) => x.id === id) || fuoriPosto.find((x) => x.id === id);
+const trova = (id) => messaggi.find((x) => x.id === id) || ricerca?.risultati.find((x) => x.id === id) || fuoriPosto.find((x) => x.id === id) || attese.find((x) => x.id === id);
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js');
@@ -64,6 +65,17 @@ const P = {
   chiudi: '<path d="M18 6 6 18M6 6l12 12"/>',
   invia: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
   piu: '<path d="M5 12h14M12 5v14"/>',
+  freccia: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  lampo: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
+  euro: '<path d="M4 10h12"/><path d="M4 14h9"/><path d="M19 6a7.7 7.7 0 0 0-5.2-2A7.9 7.9 0 0 0 6 12c0 4.4 3.5 8 7.8 8 2 0 3.8-.8 5.2-2"/>',
+  calendario: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  telefono: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
+  copia: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  chiave: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/>',
+  orologio: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  banca: '<path d="M3 21h18M5 21V10M19 21V10M9 21V10M15 21V10M12 3 3 8h18z"/>',
+  esci: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>',
+  invia: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
   esci: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
   cestino: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
   attivita: '<path d="M11 12H3M16 6H3M16 18H3M18 9v6M21 12h-6"/>',
@@ -220,6 +232,7 @@ function mostraSalvate() {
   messaggi = leggi('elenco', []);
   corpi.clear();
   fuoriPosto = [];
+  attese = [];
   ultimoConto = attivo;
   $('accesso').hidden = true; $('guscio').hidden = false;
   disegnaConti();
@@ -288,6 +301,8 @@ async function gmail(percorso, opzioni = {}, tentativo = 0) {
 }
 const modifica = (id, cosa) => (DEMO ? Promise.resolve() : gmail(`/messages/${id}/modify`, { method: 'POST', body: JSON.stringify(cosa) }));
 
+// List-Unsubscribe: "<https://...>, <mailto:...>". Meglio la pagina web; '' se non c'è.
+const linkDisiscrizione = (v = '') => { const l = [...v.matchAll(/<([^>]+)>/g)].map((x) => x[1]); return l.find((x) => x.startsWith('https://')) || l.find((x) => x.startsWith('mailto:')) || (v ? true : ''); };
 async function leggiMail(q, quante) {
   const chi = attivo, io = attivo.toLowerCase();
   const elenco = await gmail('/messages?' + new URLSearchParams({ q, maxResults: String(quante) }), { chi });
@@ -310,7 +325,7 @@ async function leggiMail(q, quante) {
     return {
       id: m.id, threadId: m.threadId, from, fromEmail, replyTo: h['reply-to'] || from, to: h.to || '', cc: h.cc || '',
       subject: h.subject || '', snippet: pulisci(decodifica(m.snippet || '')), labels: m.labelIds || [],
-      date: Number(m.internalDate), unsubscribe: !!h['list-unsubscribe'], messageId: h['message-id'] || '',
+      date: Number(m.internalDate), unsubscribe: linkDisiscrizione(h['list-unsubscribe']), messageId: h['message-id'] || '',
       lastFromMe: fromEmail === io,
     };
   });
@@ -327,12 +342,16 @@ async function segnaRisposte(lista, chi = attivo) {
   try {
     const inviate = await gmail('/messages?' + new URLSearchParams({ q: 'in:sent newer_than:30d', maxResults: '100' }), { chi });
     const mie = (inviate.messages || []).filter((x) => fili.has(x.threadId));
-    const ultima = {};
+    const mieDate = {}; // per ogni filo, quando hai scritto tu
     for (let i = 0; i < mie.length; i += 5) {
       const [gruppo] = await Promise.all([Promise.all(mie.slice(i, i + 5).map((x) => gmail(`/messages/${x.id}?format=minimal`, { chi }))), new Promise((ok) => setTimeout(ok, 250))]);
-      gruppo.forEach((x) => { ultima[x.threadId] = Math.max(ultima[x.threadId] || 0, Number(x.internalDate)); });
+      gruppo.forEach((x) => (mieDate[x.threadId] ||= []).push(Number(x.internalDate)));
     }
-    return lista.map((m) => (ultima[m.threadId] > m.date ? { ...m, lastFromMe: true, risposto: true } : m));
+    return lista.map((m) => {
+      const dopo = (mieDate[m.threadId] || []).filter((d) => d > m.date);
+      // tempo = quanto ci hai messo a rispondere la prima volta (serve per "Come rispondi")
+      return dopo.length ? { ...m, lastFromMe: true, risposto: true, tempo: Math.min(...dopo) - m.date } : m;
+    });
   } catch { return lista; } // senza questo controllo l'app funziona lo stesso
 }
 function decodifica(s) { const t = document.createElement('textarea'); t.innerHTML = s; return t.value; }
@@ -412,6 +431,7 @@ async function avvia({ conIntro = true } = {}) {
     try { salva('elenco', nuovi); salva('elencoOra', Date.now()); } catch { /* spazio pieno: si va avanti senza copia */ }
     navigator.setAppBadge?.(nuovi.filter((m) => m.labels.includes('UNREAD')).length).catch(() => {});
     if (primaVolta || fuoriPosto[0]?.conto !== attivo) fuoriPosto = [];
+    if (attese[0] && attese[0].to !== attivo) attese = [];
     if (intro) await intro.fine;
     $('accesso').hidden = true; $('guscio').hidden = false;
     disegnaConti();
@@ -422,9 +442,11 @@ async function avvia({ conIntro = true } = {}) {
     disegna();
     if (leggi('auto', false)) { preparaBozze(messaggi); avviaAuto(); }
     if (inSospeso) setTimeout(riapriSospeso, 600);
-    setTimeout(cercaFuoriPosto, DEMO ? 1200 : 2000); // dopo, così non si sommano troppe richieste a Gmail
+    setTimeout(cercaFuoriPosto, DEMO ? 1200 : 2000);
+    setTimeout(cercaAttese, DEMO ? 1600 : 5000); // dopo la ricerca fuori posto, per non sommare richieste a Gmail // dopo, così non si sommano troppe richieste a Gmail
     navigator.storage?.persist?.(); // chiede al browser di non cancellare da solo i dati salvati
     if (!localStorage.getItem('posta:guidaVista')) { localStorage.setItem('posta:guidaVista', '1'); setTimeout(apriGuida, 900); }
+    else if (leggi('riassuntoVisto', '') !== new Date().toDateString() && daFareOggi().length) setTimeout(() => { if (!document.querySelector('dialog[open]') && aperta === null) apriRiassunto(); }, 2600);
     else if (!localStorage.getItem('posta:permessiVisti')) { localStorage.setItem('posta:permessiVisti', '1'); setTimeout(apriPermessi, 900); }
     return true;
   } catch (e) {
@@ -536,7 +558,7 @@ function riga(m, i, conMotivo) {
     <div>
       <div class="mail-testa"><span class="mail-da">${esc(nome(m))}</span>${leggi('bozze', {})[m.id] ? '<span class="bozza-pronta">Bozza pronta</span>' : ''}<span class="ora">${ora(m.date)}</span></div>
       <p class="mail-oggetto">${esc(m.subject || '(senza oggetto)')}</p>
-      <p class="mail-anteprima">${esc(m.snippet)}</p>
+      ${(() => { const r = riassuntoMail(m, corpi.get(m.id) || m.corpo || ''); return r.daFare ? `<p class="mail-fare">${icona('freccia')}${esc(r.fare)}</p>` : `<p class="mail-anteprima">${esc(m.snippet)}</p>`; })()}
       ${conMotivo ? motivi({ motivi: m.motivi?.slice(0, 2) }) : ''}
     </div></li>`;
 }
@@ -596,6 +618,7 @@ function disegnaOggi(r) {
   const daLeggere = nuove.filter((m) => m.labels.includes('UNREAD')).length;
   $('oggi').innerHTML = `
     ${piccio('saluta', frasePilu(r, nuove.length))}
+    <button class="riassumi" data-riassunto="1">${icona('lampo')}<span><b>Riassumimi la giornata</b><small>Chi ti chiede cosa, e cosa devi fare</small></span>${icona('freccia')}</button>
     <header class="testata"><h1>${esc(oggi.charAt(0).toUpperCase() + oggi.slice(1))}</h1><p class="sec">${esc(attivo)}${leggi('auto', false) ? ' · <span class="stato-auto">Risposta automatica attiva</span>' : ''}</p></header>
     ${sezioneFuoriPosto()}
     <div class="numeri">
@@ -603,11 +626,14 @@ function disegnaOggi(r) {
       <button class="numero rosa" style="--i:1" data-scorri="sez-risposta"><b data-conta="${r.daRispondere.length}">0</b><span>Da rispondere</span><small>aspettano una tua risposta</small></button>
       <button class="numero azzurro" style="--i:2" data-scorri="sez-scadenze"><b data-conta="${r.scadonoOggi.length}">0</b><span>Scadono oggi</span><small>cose da fare entro oggi</small></button>
     </div>
+    ${sezioneAttese()}
     <div class="colonne">
       <section id="sez-scadenze"><h2 class="sezione">Scade oggi</h2>${lista(r.scadonoOggi, vuoto('Niente in scadenza oggi', 'Nessuna mail chiede qualcosa per oggi'))}</section>
       <section id="sez-risposta"><h2 class="sezione">Aspettano una tua risposta</h2>${lista(r.daRispondere.filter((m) => !r.scadonoOggi.includes(m)).slice(0, 6), (r.daRispondere.length ? vuoto('Solo quelle qui sopra', 'Chi aspetta una risposta è già nella lista in scadenza') : vuoto('Nessuno ti aspetta', 'Hai risposto a tutti')))}</section>
-    </div>`;
+    </div>
+    ${sezioneEfficienza()}`;
   contaNumeri();
+  const eff = $('sez-efficienza'); if (eff) osservaEff.observe(eff);
 }
 
 function disegnaPosta(r = riassunto(messaggi, leggi('persone', []))) {
@@ -716,9 +742,11 @@ async function apriMail(id, da) {
     ${motivi(m)}
     <h2 class="lettore-oggetto">${esc(m.subject || '(senza oggetto)')}</h2>
     <div class="mittente">${faccia(nome(m), true)}<div><b>${esc(nome(m))}</b><span class="meta">${esc(m.fromEmail)} · ${esc(quando)}</span>${copia.length ? `<span class="meta">In copia anche: ${esc(copia.join(', '))}</span>` : ''}</div></div>
+    <div id="inBreve"></div>
     <div class="corpo-mail" id="corpoMail"><div class="scheletro"><i></i><i></i><i></i></div></div>
     <div class="rispondi-box" id="risposte"></div>`;
   disegnaRisposte(m);
+  disegnaInBreve(m, m.corpo || m.snippet);
   $('apriGmail').href = `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(attivo)}#all/${encodeURIComponent(m.threadId)}`;
   $('archivia').dataset.archivia = id;
   $('archivia').hidden = !m.labels.includes('INBOX');
@@ -739,6 +767,7 @@ async function apriMail(id, da) {
     const testo = await corpoMail(m);
     if (aperta !== id) return;
     $('corpoMail').textContent = testo;
+    disegnaInBreve(m, testo);
     if (!tonoScelto) disegnaRisposte(m); // con il testo intero il tono si capisce meglio
   } catch (e) {
     if (aperta !== id) return;
@@ -746,6 +775,75 @@ async function apriMail(id, da) {
     if (e.message === 'scaduto' || !navigator.onLine || e instanceof TypeError) $('corpoMail').insertAdjacentHTML('beforeend', `<p class="nota">Questo è solo l'inizio della mail. ${e.message === 'scaduto' ? '<button class="link" data-ricollega="1">Ricollegati a Google</button> per leggerla tutta' : 'Senza connessione non posso scaricarla tutta'}</p>`);
   }
 }
+// ---------- Riassunto della giornata in una finestra: chi vuole cosa, e cosa devi fare ----------
+function daFareOggi() {
+  const r = riassunto(messaggi, leggi('persone', []));
+  return r.ordinati.filter((m) => !isNewsletter(m)).map((m) => ({ m, r: riassuntoMail(m, corpi.get(m.id) || m.corpo || '') }))
+    .filter((x) => x.r.daFare).sort((a, b) => b.r.urgente - a.r.urgente).slice(0, 8);
+}
+function disegnaRiassunto() {
+  const voci = daFareOggi();
+  $('riassuntoFrase').textContent = voci.length ? (voci.length === 1 ? 'Oggi hai una cosa da fare' : `Oggi hai ${voci.length} cose da fare`) + (attese.length ? ` e ${attese.length === 1 ? 'una persona da sollecitare' : attese.length + ' persone da sollecitare'}` : '') : 'Niente da fare: nessuno ti chiede qualcosa';
+  $('riassuntoLista').innerHTML = voci.map(({ m, r }) => `<li class="riass ${r.urgente ? 'urgente' : ''}">${faccia(nome(m))}<div><b>${esc(nome(m))}</b>${r.vogliono[0] ? `<span class="riass-vuole">«${esc(r.vogliono[0])}»</span>` : `<span class="riass-vuole">${esc(m.subject)}</span>`}<span class="riass-fare">${icona('freccia')}${esc(r.fare)}</span></div><button class="chip neutro" data-apri-da-riassunto="${esc(m.id)}">Apri</button></li>`).join('')
+    + attese.slice(0, 3).map((m) => `<li class="riass">${faccia(nome(m))}<div><b>${esc(nome(m))}</b><span class="riass-vuole">Non ti ha ancora risposto: ${esc(m.subject)}</span><span class="riass-fare">${icona('freccia')}Sollecitare</span></div><button class="chip neutro" data-sollecita="${esc(m.id)}">Sollecita</button></li>`).join('');
+}
+async function apriRiassunto() {
+  disegnaRiassunto();
+  if (!$('finestraRiassunto').open) $('finestraRiassunto').showModal();
+  salva('riassuntoVisto', new Date().toDateString());
+  // Con il testo intero il riassunto è più preciso: lo scarico per le prime mail e aggiorno la finestra.
+  if (DEMO || !tokenAttivo()) return;
+  for (const { m } of daFareOggi().slice(0, 6)) {
+    if (!$('finestraRiassunto').open) return;
+    if (!corpi.has(m.id)) { try { await corpoMail(m); } catch { return; } disegnaRiassunto(); }
+  }
+}
+
+// "In breve": quello che serve davvero della mail, con il bottone giusto accanto.
+const dataLunga = (d, conOra) => d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }) + (conOra ? ' alle ' + d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '');
+const calStamp = (d) => `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}00`;
+function disegnaInBreve(m, testo) {
+  const box = $('inBreve');
+  if (!box || aperta !== m.id) return;
+  const e = estrai(`${m.subject}\n${testo}`);
+  const righe = [];
+  const riga = (ic, titolo, valore, azione = '') => righe.push(`<li>${icona(ic)}<span><small>${titolo}</small><b>${esc(valore)}</b></span>${azione}</li>`);
+  if (e.appuntamento) {
+    const { inizio, fine } = e.appuntamento;
+    const url = 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: m.subject || nome(m), dates: `${calStamp(inizio)}/${calStamp(fine)}`, details: `Da ${nome(m)} (${m.fromEmail})\n\n${m.snippet}`, authuser: attivo });
+    riga('calendario', 'Appuntamento', dataLunga(inizio, true), `<a class="chip" href="${esc(url)}" target="_blank" rel="noopener">Metti in calendario</a>`);
+  }
+  if (e.scadenza && !isNewsletter(m)) riga('orologio', 'Scadenza', e.scadenza.getTime() === new Date().setHours(0, 0, 0, 0) ? 'Oggi' : dataLunga(e.scadenza), leggi('attivita', []).some((a) => a.id === m.id) ? '<span class="fatto-ok">Già in Da fare</span>' : `<button class="chip" data-attivita="${esc(m.id)}">Ricordamelo</button>`);
+  e.importi.forEach((x) => riga('euro', 'Importo', x, `<button class="chip neutro" data-copia="${esc(x.replace(' €', ''))}">Copia</button>`));
+  if (e.iban) riga('banca', 'IBAN', e.iban.replace(/(.{4})/g, '$1 ').trim(), `<button class="chip neutro" data-copia="${esc(e.iban)}">Copia</button>`);
+  if (e.codice) riga('chiave', 'Codice', e.codice, `<button class="chip neutro" data-copia="${esc(e.codice)}">Copia</button>`);
+  e.telefoni.forEach((x) => riga('telefono', 'Telefono', x, `<a class="chip" href="tel:${esc(x.replace(/[^\d+]/g, ''))}">Chiama</a>`));
+  const via = typeof m.unsubscribe === 'string' && m.unsubscribe;
+  if (via) riga('esci', 'Newsletter', 'Non vuoi più riceverla?', `<button class="chip neutro" data-disiscrivi="${esc(m.id)}">Disiscriviti</button>`);
+  const r = riassuntoMail(m, testo);
+  box.innerHTML = `<section class="in-breve" aria-label="Riassunto al volo"><h3>${icona('lampo')}Riassunto al volo</h3>
+    ${r.vogliono.length ? `<p class="breve-etichetta">Cosa ti chiede</p>${r.vogliono.map((f) => `<p class="breve-frase">«${esc(f)}»</p>`).join('')}` : ''}
+    <p class="breve-etichetta">Cosa devi fare</p><p class="breve-fare ${r.daFare ? '' : 'niente'}">${esc(r.fare)}</p>
+    ${righe.length ? `<ul>${righe.join('')}</ul>` : ''}</section>`;
+}
+async function copia(testo) {
+  try { await navigator.clipboard.writeText(testo); }
+  catch { // browser vecchi o permesso negato: copia "all'antica"
+    const t = Object.assign(document.createElement('textarea'), { value: testo, readOnly: true });
+    t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select();
+    const ok = document.execCommand('copy'); t.remove();
+    if (!ok) return avviso('Non riesco a copiare: tieni premuto sul testo per copiarlo');
+  }
+  avviso(`Copiato: ${testo}`);
+}
+function disiscrivi(id) {
+  const m = trova(id), via = typeof m?.unsubscribe === 'string' && m.unsubscribe;
+  if (!via) return;
+  if (DEMO) return avviso('Prova: qui si aprirebbe la pagina per disiscriverti');
+  window.open(via, '_blank', 'noopener');
+  avviso('Ho aperto la pagina per disiscriverti. Vuoi anche archiviare questa mail?', { etichetta: 'Archivia', fn: () => archivia(id) });
+}
+
 let lettoreDa = null;
 function chiudiLettore() {
   if (aperta === null) return;
@@ -914,6 +1012,97 @@ function eliminaAttivita(id, bottone) {
   };
   if (ridotto()) return togli();
   riga.animate([{ opacity: 1, transform: 'none', height: riga.offsetHeight + 'px' }, { opacity: 0, transform: 'translateX(40px)', height: '0px', paddingTop: 0, paddingBottom: 0 }], { duration: 320, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }).onfinish = togli;
+}
+
+// ---------- Aspetti tu una risposta: mail tue con una domanda, senza risposta da 2-14 giorni ----------
+async function cercaAttese() {
+  const per = attivo;
+  if (!per || (!DEMO && !tokenAttivo())) return;
+  try {
+    const io = per.toLowerCase(), ignorate = new Set(leggi('atteseIgnorate', []));
+    let trovate;
+    if (DEMO) trovate = demoAttese();
+    else {
+      const inviate = await leggiMail('in:sent newer_than:14d older_than:2d -in:chats', 25);
+      const ultime = {};
+      inviate.forEach((m) => { if (!ultime[m.threadId] || m.date > ultime[m.threadId].date) ultime[m.threadId] = m; });
+      const candidate = Object.values(ultime).filter((m) => {
+        const a = (m.to.match(/<([^>]+)>/)?.[1] || m.to.split(',')[0]).trim().toLowerCase();
+        return a && a !== io && !/no-?reply|notific/.test(a) && !ignorate.has(m.threadId) && aspettaRisposta({ ...m, lastFromMe: false, fromEmail: a });
+      }).slice(0, 8);
+      trovate = [];
+      for (const m of candidate) {
+        const [filo] = await Promise.all([gmail(`/threads/${m.threadId}?format=minimal`, { chi: per }), new Promise((ok) => setTimeout(ok, 120))]);
+        const ultimo = (filo.messages || []).reduce((x, y) => (Number(y.internalDate) > Number(x.internalDate) ? y : x));
+        if (ultimo.labelIds?.includes('SENT')) trovate.push(m);
+      }
+    }
+    if (attivo !== per) return;
+    attese = trovate.filter((m) => !ignorate.has(m.threadId)).map((m) => {
+      const dest = m.to.split(',')[0].trim();
+      return { ...m, from: dest, fromEmail: (dest.match(/<([^>]+)>/)?.[1] || dest).toLowerCase(), replyTo: dest, to: per, lastFromMe: true };
+    }).sort((a, b) => a.date - b.date);
+    disegna();
+  } catch { /* se non riesce, la sezione semplicemente non compare */ }
+}
+// ---------- Come rispondi: quante risposte dai e quanto ci metti, con il confronto con la settimana scorsa ----------
+const durata = (ms) => (ms < 36e5 ? `${Math.max(1, Math.round(ms / 6e4))} min` : ms < 864e5 ? `${Math.round(ms / 36e5)} ${Math.round(ms / 36e5) === 1 ? 'ora' : 'ore'}` : `${Math.round(ms / 864e5)} ${Math.round(ms / 864e5) === 1 ? 'giorno' : 'giorni'}`);
+function sezioneEfficienza() {
+  const e = efficienza(messaggi);
+  if (!e.chiedevano) return '';
+  const storico = leggi('storicoEff', {}), oggiK = new Date().toISOString().slice(0, 10);
+  if (storico[oggiK]?.voto !== e.voto) {
+    storico[oggiK] = { voto: e.voto, perc: e.perc, tempo: e.tempoMedio };
+    salva('storicoEff', Object.fromEntries(Object.entries(storico).sort().slice(-40)));
+  }
+  const prima = storico[new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)];
+  const giudizio = e.inAttesa ? `${e.inAttesa === 1 ? 'Ti manca una risposta' : `Ti mancano ${e.inAttesa} risposte`}: rispondi e il voto sale${e.tempoMedio !== null && e.tempoMedio < 6 * 36e5 ? '. Quando rispondi sei veloce' : ''}` : e.tempoMedio === null ? 'Rispondi e ti dico quanto sei veloce' : e.tempoMedio < 36e5 ? 'Velocissimo: rispondi in meno di un\'ora' : e.tempoMedio < 6 * 36e5 ? 'Molto rapido: rispondi in poche ore' : e.tempoMedio < 864e5 ? 'Bene: rispondi in giornata' : 'Si può migliorare: prova a rispondere in giornata';
+  const confronto = prima?.voto !== undefined && prima.voto !== e.voto ? `<span class="eff-trend ${e.voto > prima.voto ? 'su' : 'giu'}">${e.voto > prima.voto ? '+' : ''}${e.voto - prima.voto} punti rispetto a una settimana fa</span>` : '';
+  const C = 2 * Math.PI * 34;
+  return `<section class="efficienza" id="sez-efficienza"><h2 class="sezione">Quanto sei bravo a rispondere <span class="quanti">ultimi 7 giorni</span></h2>
+    <div class="eff-card">
+      <div class="eff-anello livello-${e.voto >= 75 ? 'alto' : e.voto >= 50 ? 'medio' : 'basso'}" style="--fine:${C * (1 - e.voto / 100)};--tot:${C}" role="img" aria-label="Voto ${e.voto} su 100">
+        <svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="34" class="eff-fondo"/><circle cx="40" cy="40" r="34" class="eff-valore"/></svg>
+        <b><span data-eff="${e.voto}">0</span><small>su 100</small></b>
+      </div>
+      <div class="eff-testo">
+        <p class="eff-voto">Il tuo voto</p>
+        <p class="eff-titolo">${esc(e.livello)}</p>
+        <p class="sec piccolo">${esc(giudizio)}</p>${confronto}
+      </div>
+    </div>
+    <div class="eff-righe">
+      <div class="eff-riga"><span>Mail a cui hai risposto</span><b>${e.risposte} su ${e.chiedevano}</b><i class="eff-barra"><i style="--w:${e.perc}%"></i></i></div>
+      <div class="eff-riga"><span>Tempo medio di risposta</span><b>${e.tempoMedio === null ? '—' : durata(e.tempoMedio)}</b></div>
+      <div class="eff-riga"><span>Risposte entro un giorno</span><b>${e.entroGiorno} su ${e.risposte}</b><i class="eff-barra"><i style="--w:${e.risposte ? Math.round((e.entroGiorno / e.risposte) * 100) : 0}%"></i></i></div>
+      <div class="eff-riga"><span>Ancora da rispondere</span><b>${e.inAttesa}</b></div>
+    </div></section>`;
+}
+// L'anello e la barra si riempiono quando la sezione entra nello schermo.
+const osservaEff = new IntersectionObserver((voci) => voci.forEach((v) => {
+  if (!v.isIntersecting) return;
+  const el = v.target; osservaEff.unobserve(el);
+  el.classList.add('vista');
+  const voto = Number(el.querySelector('[data-eff]')?.dataset.eff || 0);
+  if (voto >= 90 && !ridotto() && leggi('festaVoto', '') !== new Date().toDateString()) {
+    salva('festaVoto', new Date().toDateString());
+    setTimeout(() => { const b = el.querySelector('.eff-anello').getBoundingClientRect(); coriandoli(b.left + b.width / 2, b.top + b.height / 2); }, 1100);
+  }
+  const n = el.querySelector('[data-eff]'), fine = Number(n?.dataset.eff || 0), t0 = performance.now();
+  if (!n || ridotto()) { if (n) n.textContent = fine; return; }
+  const passo = (t) => { const k = Math.min(1, (t - t0) / 1100); n.textContent = Math.round(fine * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(passo); };
+  requestAnimationFrame(passo);
+}), { threshold: 0.4 });
+
+function sezioneAttese() {
+  if (!attese.length) return '';
+  return `<section id="sez-attese"><h2 class="sezione">Aspetti tu una risposta <span class="quanti">${attese.length}</span></h2>
+    <div class="lista">${attese.slice(0, 5).map((m, i) => `<div class="attesa" style="--i:${i}">${faccia(nome(m))}<div class="attesa-testo"><b>${esc(nome(m))}</b><span class="mail-oggetto">${esc(m.subject || '(senza oggetto)')}</span><span class="sec piccolo">Gli hai scritto ${giorniDa(m) === 1 ? 'ieri' : giorniDa(m) + ' giorni fa'} e non ha ancora risposto</span></div>
+      <div class="attesa-azioni"><button class="chip" data-sollecita="${esc(m.id)}">${icona('invia')}Sollecita</button><button class="link" data-non-aspetto="${esc(m.threadId)}">Non serve</button></div></div>`).join('')}</div></section>`;
+}
+function demoAttese() {
+  const g = (n) => Date.now() - n * 864e5;
+  return [{ id: attivo + 'att1', threadId: 'att1', from: attivo, fromEmail: attivo, replyTo: attivo, to: 'Studio Rinaldi <info@studiorinaldi-esempio.it>', cc: '', subject: 'Preventivo ristrutturazione bagno', snippet: 'Buongiorno, mi potete mandare il preventivo per il bagno? Grazie', labels: ['SENT'], date: g(4), messageId: '', lastFromMe: true }];
 }
 
 // ---------- Mail finite nello spam o fuori da Posta in arrivo, ma che servono ----------
@@ -1331,10 +1520,10 @@ function apriBozza(id, k) {
   $('bozzaConsiglio').lastChild.textContent = consiglio;
   const opz = { tono, mioNome: mioNome() };
   $('bozzaNota').textContent = leggi('firma', '') ? 'Controlla il testo: puoi cambiarlo come vuoi prima di inviare.' : 'Controlla il testo prima di inviare. La firma la puoi cambiare in Impostazioni.';
-  $('bozzaTesto').value = k === -2 ? leggi('bozze', {})[m.id]?.testo || '' : k >= 0 ? suggerimenti(m, opz)[k]?.testo || '' : componi(m, '', opz);
+  $('bozzaTesto').value = k === -4 ? sollecito(m, opz) : k === -2 ? leggi('bozze', {})[m.id]?.testo || '' : k >= 0 ? suggerimenti(m, opz)[k]?.testo || '' : componi(m, '', opz);
   mostraBozza();
   const t = $('bozzaTesto');
-  if (k < 0) { const pos = t.value.indexOf('\n\n') + 2; t.setSelectionRange(pos, pos); }
+  if (k < 0 && k !== -4) { const pos = t.value.indexOf('\n\n') + 2; t.setSelectionRange(pos, pos); }
   t.focus();
 }
 
@@ -1390,10 +1579,16 @@ document.addEventListener('click', (e) => {
   else if (d.permessi) apriPermessi();
   else if (d.guida) apriGuida();
   else if (d.ricollega) chiediAccesso(attivo);
+  else if (d.copia) copia(d.copia);
+  else if (d.riassunto) apriRiassunto();
+  else if (d.apriDaRiassunto) { $('finestraRiassunto').close(); apriMail(d.apriDaRiassunto); }
+  else if (d.disiscrivi) disiscrivi(d.disiscrivi);
+  else if (d.sollecita) { if ($('finestraRiassunto').open) $('finestraRiassunto').close(); apriBozza(d.sollecita, -4); }
+  else if (d.nonAspetto) { salva('atteseIgnorate', [...leggi('atteseIgnorate', []), d.nonAspetto].slice(-300)); attese = attese.filter((a) => a.threadId !== d.nonAspetto); disegna(); avviso('Va bene, non te la ricordo più'); }
   else if (d.perm) chiediPermesso(d.perm);
   else if (d.passi) { const el = $(d.passi); el.hidden = !el.hidden; }
   else if (d.archivia) archivia(d.archivia);
-  else if (d.attivita) aggiungiAttivita(d.attivita, t);
+  else if (d.attivita) { aggiungiAttivita(d.attivita, t); const m = trova(aperta); if (m) disegnaInBreve(m, corpi.get(m.id) || m.corpo || m.snippet); }
   else if (d.fatto) spuntaAttivita(t);
   else if (d.elimina) eliminaAttivita(d.elimina, t);
   else if (d.conto) vaiA(d.conto);
@@ -1491,14 +1686,16 @@ function demo() {
     m('2', 'Luca Neri <luca.neri@lavoro-esempio.it>', 'Riunione di lunedì', 'Ciao Marco,\n\nconfermi la riunione di lunedì alle 10? Porto io i numeri del trimestre. Ho messo in copia anche Sara.\n\nLuca', ['UNREAD'], 5, { cc: 'Sara Conti <sara.conti@lavoro-esempio.it>' }),
     m('3', 'Amministrazione Fornitore Srl <amministrazione@fornitore-esempio.it>', 'Fattura n. 245 in scadenza', 'Gentile cliente,\n\nle ricordiamo che la fattura n. 245 di 1.240,00 euro scade il 28/12. Può effettuare il bonifico alle coordinate indicate in fattura.\n\nDistinti saluti\nUfficio amministrazione', [], 20),
     m('4', 'Sara Conti <sara.conti@lavoro-esempio.it>', 'Documenti per il cliente Ferri', 'Ciao, puoi mandarmi entro oggi le schede tecniche per il cliente Ferri? Così preparo l\'offerta. Grazie!', ['UNREAD'], 7),
-    m('5', 'Webinar Pro <news@webinar-esempio.it>', 'Ultimi posti per il corso di gennaio', 'Iscriviti ora: sconto del 30% solo oggi. Non perdere l\'occasione.', ['CATEGORY_PROMOTIONS'], 3, { unsubscribe: true }),
+    m('5', 'Webinar Pro <news@webinar-esempio.it>', 'Ultimi posti per il corso di gennaio', 'Iscriviti ora: sconto del 30% solo oggi. Non perdere l\'occasione.', ['CATEGORY_PROMOTIONS'], 3, { unsubscribe: 'https://esempio.it/disiscriviti' }),
     ...(demoArrivata ? [m('7', 'Paolo Verdi <p.verdi@verdi-esempio.it>', 'Appuntamento di giovedì', 'Buongiorno,\n\npuò confermarmi l\'appuntamento di giovedì alle 15 presso il vostro ufficio?\n\nCordiali saluti\nPaolo Verdi', ['UNREAD'], 0)] : []),
-    m('6', 'Andrea Galli <a.galli@studiogalli-esempio.it>', 'Contratto di manutenzione', 'Buongiorno Marco, ti giro la bozza del contratto di manutenzione. Mi fai sapere se va bene così? Grazie, Andrea', [], 80, { lastFromMe: true, risposto: true }),
+    m('6', 'Andrea Galli <a.galli@studiogalli-esempio.it>', 'Contratto di manutenzione', 'Buongiorno Marco, ti giro la bozza del contratto di manutenzione. Mi fai sapere se va bene così? Grazie, Andrea', [], 80, { lastFromMe: true, risposto: true, tempo: 2.5 * 36e5 }),
+    m('8', 'Marta Bassi <m.bassi@clienteferri.it>', 'Orari sopralluogo', 'Buongiorno, ci dice quando può passare per il sopralluogo? Grazie', [], 30, { lastFromMe: true, risposto: true, tempo: 40 * 6e4 }),
   ];
   return [
     m('a', 'Officina Ferri <info@officinaferri-esempio.it>', 'La sua auto è pronta', 'Buongiorno,\n\nla sua auto è pronta. Può passare a ritirarla entro domani, dalle 8 alle 18.\n\nCordiali saluti\nOfficina Ferri', ['UNREAD'], 1),
     m('b', 'Palestra Sole <info@palestrasole-esempio.it>', 'Rinnovo abbonamento', 'Il tuo abbonamento scade oggi: puoi rinnovarlo online in due minuti.', ['UNREAD', 'IMPORTANT'], 4),
     m('c', 'Laura Bianchi <laura.bianchi@gmail.example>', 'Cena di sabato', 'Ciao! Ci siete sabato sera? Fammi sapere così prenoto il tavolo per tutti. Un abbraccio', [], 12),
+    m('e', 'Mamma <mamma@gmail.example>', 'Pranzo di Natale', 'Ciao! Allora venite a pranzo il 25? Fammi sapere quanti siete', [], 50, { lastFromMe: true, risposto: true, tempo: 5 * 36e5 }),
     m('d', 'Enel Energia <noreply@enel-esempio.it>', 'La tua bolletta è disponibile', 'Importo 84,20 euro, scadenza il 28/12. Puoi pagare online o in posta.', ['CATEGORY_UPDATES'], 20),
   ];
 }
