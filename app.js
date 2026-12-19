@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID } from './config.js?v=33';
-import * as ms from './outlook.js?v=33';
-import * as ai from './gemini.js?v=33';
-import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=33';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID } from './config.js?v=34';
+import * as ms from './outlook.js?v=34';
+import * as ai from './gemini.js?v=34';
+import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=34';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -887,10 +887,11 @@ async function apriRiassunto() {
   if (!$('finestraRiassunto').open) $('finestraRiassunto').showModal();
   salva('riassuntoVisto', new Date().toDateString());
   // Con il testo intero il riassunto è più preciso: lo scarico per le prime mail e aggiorno la finestra.
-  if (DEMO || !tokenAttivo()) return;
+  // Con Gemini attivo, anche le prime mail della giornata hanno il suo riassunto (una richiesta per mail, poi resta salvato).
   for (const { m } of daFareOggi().slice(0, 6)) {
     if (!$('finestraRiassunto').open) return;
-    if (!corpi.has(m.id)) { try { await corpoMail(m); } catch { return; } disegnaRiassunto(); }
+    if (!DEMO && tokenAttivo() && !corpi.has(m.id)) { try { await corpoMail(m); } catch { return; } disegnaRiassunto(); }
+    if (geminiDi() && !aiDi(m.id)) { await chiediGemini(m, corpi.get(m.id) || m.corpo || m.snippet); if ($('finestraRiassunto').open) disegnaRiassunto(); }
   }
 }
 
