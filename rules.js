@@ -52,7 +52,7 @@ export function priorita(m, importanti = [], oggi = new Date()) {
   if (scad && scad.getTime() === giorno(oggi).getTime()) { punti += 3; motivi.push('scade oggi'); }
   else if (scad) { punti += 1; motivi.push('ha una scadenza'); }
   // la parola urgente si mostra solo se non dice la stessa cosa della scadenza
-  if (parola) { punti += 3; if (!(scad && /scaden|entro/.test(parola))) motivi.unshift(`contiene "${parola}"`); }
+  if (parola) { punti += 3; if (!(scad && /scad|entro/.test(parola))) motivi.unshift(`c'è scritto "${parola}"`); }
   if (m.labels.includes('STARRED')) { punti += 2; motivi.push('con stella'); }
   if (m.labels.includes('IMPORTANT')) { punti += 1; motivi.push('Gmail la segna importante'); }
   if (aspettaRisposta(m)) { punti += 2; motivi.push('aspetta una risposta'); }

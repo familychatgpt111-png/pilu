@@ -15,7 +15,7 @@ test('scadenze', () => {
 
 test('priorita e newsletter', () => {
   const urg = priorita(mail({ subject: 'URGENTE fattura' }), [], oggi);
-  assert.ok(urg.motivi.includes('contiene "urgente"'));
+  assert.ok(urg.motivi.includes('c\'è scritto "urgente"'));
   const imp = priorita(mail({ subject: 'ciao' }), ['rossi.it'], oggi);
   assert.ok(imp.motivi.includes('persona importante'));
   const news = mail({ subject: 'Offerte urgenti!', unsubscribe: true });

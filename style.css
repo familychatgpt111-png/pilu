@@ -698,3 +698,10 @@ dialog::backdrop { background: rgba(30, 27, 58, 0.35); backdrop-filter: blur(3px
 #sez-risposta, #sez-scadenze { scroll-margin-top: 16px; }
 @media (max-width: 1023px) { #sez-risposta, #sez-scadenze { scroll-margin-top: 150px; } }
 .tirare { box-shadow: var(--ombra), 0 0 0 1px var(--linea); }
+.passo { margin: 12px 0 6px; }
+#finestraGuida .permesso:nth-child(4) { animation-delay: 210ms; }
+#finestraGuida .permesso:nth-child(5) { animation-delay: 280ms; }
+#finestraGuida .permessi { gap: 8px; margin-top: 12px; }
+#finestraGuida .permesso { padding: 10px 12px; font-size: 15px; line-height: 1.4; }
+#finestraGuida .permesso-ico { width: 32px; height: 32px; border-radius: 10px; }
+#finestraGuida .azioni { position: sticky; bottom: 0; background: var(--superficie); padding-top: 8px; }

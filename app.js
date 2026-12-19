@@ -30,6 +30,11 @@ const leggi = (k, def) => { try { return JSON.parse(localStorage.getItem(chiave(
 const salva = (k, v) => localStorage.setItem(chiave(k), JSON.stringify(v));
 // La prova (?demo) tiene i suoi account finti separati, così non compaiono mai nell'app vera.
 const CHIAVE_CONTI = DEMO ? 'prova:conti' : 'posta:conti';
+const CHIAVE_ULTIMO = DEMO ? 'prova:ultimo' : 'posta:ultimo';
+// L'accesso di Google dura circa un'ora: lo teniamo su questo dispositivo fino alla scadenza,
+// così chi chiude e riapre Pilù rientra da solo, senza scegliere di nuovo la mail.
+const salvaAccesso = (email, c) => { if (!DEMO) localStorage.setItem(`posta:${email}:token`, JSON.stringify(c)); };
+const togliAccesso = (email) => localStorage.removeItem(`posta:${email}:token`);
 const elencoConti = () => {
   try {
     const l = JSON.parse(localStorage.getItem(CHIAVE_CONTI)) || [];
@@ -157,6 +162,7 @@ function chiediAccesso(email = '') {
         if (!p) throw new Error('Gmail è occupata: riprova tra un minuto.');
         if (!p.emailAddress) throw new Error(p.error?.status === 'PERMISSION_DENIED' ? 'Hai tolto la spunta a un permesso: rientra e spunta tutto.' : (p.error?.message || ''));
         conti.set(p.emailAddress, { token: r.access_token, scade: Date.now() + (r.expires_in - 60) * 1000 });
+        salvaAccesso(p.emailAddress, conti.get(p.emailAddress));
         salvaConti([...elencoConti(), p.emailAddress]);
         attivo = p.emailAddress;
         avvia();
@@ -181,7 +187,7 @@ $('finestraGoogle').onclick = (e) => {
 $('accedi').onclick = accediNuovo;
 
 // Chi è già entrato su questo dispositivo rientra con un tocco: Google riconosce l'account e non chiede di sceglierlo.
-// Il token non viene salvato (vedi privacy), quindi a ogni apertura serve questo tocco.
+// Quando l'accesso di Google è scaduto (dopo circa un'ora) basta un tocco: l'ultimo account usato è il primo.
 function disegnaRientro() {
   const l = elencoConti();
   const accedi = $('accedi');
@@ -189,9 +195,15 @@ function disegnaRientro() {
   accedi.textContent = l.length ? 'Usa un altro account' : 'Accedi con Google';
   accedi.className = l.length ? 'secondario grande' : 'primario grande';
   $('rientro').hidden = !l.length;
-  $('rientro').innerHTML = l.map((e) => `<button class="primario grande rientra" data-rientra="${esc(e)}"><span class="pallino" style="--c:${coloreDi(e)}">${esc(e[0].toUpperCase())}</span><span>Entra come <b>${esc(e)}</b></span></button>`).join('');
+  const ultimo = localStorage.getItem(CHIAVE_ULTIMO);
+  const ordine = [...l].sort((a, b) => (b === ultimo) - (a === ultimo));
+  $('rientro').innerHTML = ordine.map((e, i) => `<button class="${i === 0 ? 'primario' : 'secondario'} grande rientra" data-rientra="${esc(e)}"><span class="pallino" style="--c:${coloreDi(e)}">${esc(e[0].toUpperCase())}</span><span>Entra come <b>${esc(e)}</b></span></button>`).join('');
 }
 $('rientro').onclick = (ev) => { const b = ev.target.closest('[data-rientra]'); if (b) { attivo = b.dataset.rientra; chiediAccesso(attivo); } };
+// All'apertura riprendo gli accessi ancora validi (l'ingresso automatico è in fondo al file).
+for (const e of elencoConti()) {
+  try { const c = JSON.parse(localStorage.getItem(`posta:${e}:token`)); if (c?.scade > Date.now()) conti.set(e, c); else togliAccesso(e); } catch { togliAccesso(e); }
+}
 disegnaRientro();
 
 function vaiA(email) {
@@ -209,6 +221,8 @@ function scollega(email) {
   const t = conti.get(email)?.token;
   if (t && !DEMO) google.accounts.oauth2.revoke(t, () => {});
   conti.delete(email);
+  togliAccesso(email);
+  if (localStorage.getItem(CHIAVE_ULTIMO) === email) localStorage.removeItem(CHIAVE_ULTIMO);
   salvaConti(elencoConti().filter((x) => x !== email));
   Object.keys(localStorage).filter((k) => k.startsWith(`posta:${email}:`)).forEach((k) => localStorage.removeItem(k));
   avviso(`${email} scollegato da questo dispositivo`);
@@ -245,7 +259,7 @@ async function gmail(percorso, opzioni = {}, tentativo = 0) {
     return gmail(percorso, { ...richiesta, chi }, tentativo + 1);
   }
   if (r.status === 429) throw new Error('Gmail chiede di rallentare: riprova tra un minuto');
-  if (r.status === 401) { conti.delete(chi); throw new Error('scaduto'); }
+  if (r.status === 401) { conti.delete(chi); togliAccesso(chi); throw new Error('scaduto'); }
   if (r.status === 403) throw new Error('Google non dà il permesso: controlla la guida, sezione permessi');
   if (!r.ok) throw new Error(`Gmail ha risposto con l'errore ${r.status}`);
   return r.json();
@@ -353,12 +367,16 @@ function avviaIntro() {
 }
 
 // Torna true se la posta è stata letta. Dentro l'app (aggiorna, cambio account) niente intro né schermata di caricamento.
-let ultimoConto = '';
-async function avvia() {
+let ultimoConto = '', ultimoAggiornamento = 0;
+// Tornando su Pilù dopo un po', la posta si aggiorna da sola (se l'accesso è ancora valido).
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !$('guscio').hidden && (DEMO || tokenAttivo()) && Date.now() - ultimoAggiornamento > 5 * 60e3) aggiornaPosta();
+});
+async function avvia({ conIntro = true } = {}) {
   const primaVolta = $('guscio').hidden;
   await piluPronto;
-  // L'intro solo al primo ingresso della sessione: se la pagina si ricarica non riparte.
-  const intro = primaVolta && !sessionStorage.getItem('pilu:intro') ? avviaIntro() : null;
+  // L'intro solo quando entri tu, una volta per sessione: non quando Pilù rientra da sola o si ricarica.
+  const intro = primaVolta && conIntro && !sessionStorage.getItem('pilu:intro') ? avviaIntro() : null;
   if (intro) sessionStorage.setItem('pilu:intro', '1');
   if (primaVolta && !intro) $('caricamento').hidden = false;
   $('accedi').disabled = true; $('accedi').textContent = 'Un attimo…';
@@ -375,12 +393,15 @@ async function avvia() {
     disegnaConti();
     if (primaVolta || ultimoConto !== attivo) animaIngresso(); // aggiornare non rifà le entrate animate
     ultimoConto = attivo;
+    localStorage.setItem(CHIAVE_ULTIMO, attivo);
+    ultimoAggiornamento = Date.now();
     disegna();
     if (leggi('auto', false)) { preparaBozze(messaggi); avviaAuto(); }
     if (inSospeso) setTimeout(riapriSospeso, 600);
     setTimeout(cercaFuoriPosto, DEMO ? 1200 : 2000); // dopo, così non si sommano troppe richieste a Gmail
     navigator.storage?.persist?.(); // chiede al browser di non cancellare da solo i dati salvati
-    if (!localStorage.getItem('posta:permessiVisti')) { localStorage.setItem('posta:permessiVisti', '1'); setTimeout(apriPermessi, 900); }
+    if (!localStorage.getItem('posta:guidaVista')) { localStorage.setItem('posta:guidaVista', '1'); setTimeout(apriGuida, 900); }
+    else if (!localStorage.getItem('posta:permessiVisti')) { localStorage.setItem('posta:permessiVisti', '1'); setTimeout(apriPermessi, 900); }
     return true;
   } catch (e) {
     if (attivo === per) errore(e.message === 'scaduto' ? 'L\'accesso è scaduto: tocca il tuo account per rientrare.' : 'Non riesco a leggere la posta. ' + e.message);
@@ -463,7 +484,7 @@ const ora = (d) => {
 };
 const nome = (m) => m.from.split('<')[0].replace(/"/g, '').trim() || m.fromEmail;
 const faccia = (testo, grande = false) => `<span class="faccia" style="--c:${coloreDi(testo)}${grande ? ';width:48px;height:48px' : ''}" aria-hidden="true">${esc((testo.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase())}</span>`;
-const classeMotivo = (t) => (t.includes('già risposto') ? 'p-news' : t.includes('persona') ? 'p-persona' : /urgent|scade oggi|contiene/.test(t) ? 'p-urgente' : t.includes('risposta') ? 'p-risposta' : t.includes('newsletter') ? 'p-news' : '');
+const classeMotivo = (t) => (t.includes('già risposto') ? 'p-news' : t.includes('persona') ? 'p-persona' : /urgent|scade oggi|scritto/.test(t) ? 'p-urgente' : t.includes('risposta') ? 'p-risposta' : t.includes('newsletter') ? 'p-news' : '');
 const motivi = (m) => (m.motivi?.length ? `<p class="perche">${m.motivi.map((x) => `<span class="${classeMotivo(x)}">${esc(x.charAt(0).toUpperCase() + x.slice(1))}</span>`).join('')}</p>` : '');
 
 function riga(m, i, conMotivo) {
@@ -531,9 +552,9 @@ function disegnaOggi(r) {
     <header class="testata"><h1>${esc(oggi.charAt(0).toUpperCase() + oggi.slice(1))}</h1><p class="sec">${esc(attivo)}${leggi('auto', false) ? ' · <span class="stato-auto">Risposta automatica attiva</span>' : ''}</p></header>
     ${sezioneFuoriPosto()}
     <div class="numeri">
-      <button class="numero giallo" style="--i:0" data-vai="posta"><b data-conta="${nuove.length}">0</b><span>Nuove</span><small>${daLeggere ? `${daLeggere} da leggere` : 'nelle ultime 24 ore'}</small></button>
-      <button class="numero rosa" style="--i:1" data-scorri="sez-risposta"><b data-conta="${r.daRispondere.length}">0</b><span>Aspettano te</span><small>una tua risposta</small></button>
-      <button class="numero azzurro" style="--i:2" data-scorri="sez-scadenze"><b data-conta="${r.scadonoOggi.length}">0</b><span>Scadono oggi</span><small>da non dimenticare</small></button>
+      <button class="numero giallo" style="--i:0" data-vai="posta"><b data-conta="${nuove.length}">0</b><span>Mail nuove</span><small>${daLeggere ? `${daLeggere} ancora da leggere` : 'arrivate da ieri'}</small></button>
+      <button class="numero rosa" style="--i:1" data-scorri="sez-risposta"><b data-conta="${r.daRispondere.length}">0</b><span>Da rispondere</span><small>aspettano una tua risposta</small></button>
+      <button class="numero azzurro" style="--i:2" data-scorri="sez-scadenze"><b data-conta="${r.scadonoOggi.length}">0</b><span>Scadono oggi</span><small>cose da fare entro oggi</small></button>
     </div>
     <div class="colonne">
       <section id="sez-scadenze"><h2 class="sezione">Scade oggi</h2>${lista(r.scadonoOggi, vuoto('Niente in scadenza oggi', 'Nessuna mail chiede qualcosa per oggi'))}</section>
@@ -546,7 +567,7 @@ function disegnaPosta(r = riassunto(messaggi, leggi('persone', []))) {
   const primo = r.ordinati[0];
   $('posta').innerHTML = `
     ${piccio('salta', ricerca ? 'Ecco cosa ho trovato in tutta la tua posta' : primo ? `In cima c'è ${nome(primo)}${primo.motivi[0] ? ': ' + primo.motivi[0] : ''}` : 'Questa settimana non è arrivato niente')}
-    <header class="testata"><h1>Posta</h1><p class="sec">Ultimi 7 giorni, dalle più importanti. Accanto a ogni mail ti dico il perché</p></header>
+    <header class="testata"><h1>Posta</h1><p class="sec">Le mail degli ultimi 7 giorni. In alto le più importanti. Tocca una mail per leggerla e rispondere</p></header>
     <form id="formCerca" class="cerca" role="search">
       ${icona('cerca')}<input id="testoCerca" type="search" placeholder="Cerca nella posta" aria-label="Cerca nella posta" value="${esc(ricerca?.q || '')}" enterkeyhint="search">
       <button class="primario">Cerca</button>
@@ -610,12 +631,14 @@ function disegnaRisposte(m) {
   box.innerHTML = `
     ${pronta ? `<div class="bozza-auto"><div><b>Ho già preparato una risposta</b><span class="sec piccolo">È tra le bozze di Gmail. Controllala e inviala tu.</span></div><button class="primario" data-bozza-auto="${esc(m.id)}">Rivedi e invia</button></div>` : ''}
     <h3>${pronta ? 'Oppure rispondi in un altro modo' : 'Rispondi'}</h3>
+    <p class="sec piccolo passo">1. Scegli il tono</p>
     <div class="toni" role="radiogroup" aria-label="Tono della risposta">${TONI.map(([k, t]) => `<button role="radio" aria-checked="${k === tono}" data-tono="${k}">${t}</button>`).join('')}</div>
+    <p class="sec piccolo passo">2. Scegli cosa rispondere: preparo io il testo, tu lo controlli prima di inviare</p>
     <div class="chip-riga">
       ${sugg.map((x, k) => `<button class="chip ${colori[k] || ''}" style="--k:${k}" data-rispondi="${esc(m.id)}" data-sugg="${k}">${esc(x.etichetta)}</button>`).join('')}
-      <button class="chip neutro" style="--k:${sugg.length}" data-rispondi="${esc(m.id)}" data-sugg="-1">${icona('matita')}Scrivo io</button>
+      <button class="chip neutro" style="--k:${sugg.length}" data-rispondi="${esc(m.id)}" data-sugg="-1">${icona('matita')}La scrivo io</button>
     </div>
-    <p class="nota">${tonoScelto ? 'Tono scelto da te.' : 'Tono scelto da Pilù in base a come ti hanno scritto.'} Puoi cambiarlo qui sopra</p>
+    <p class="nota">${tonoScelto ? 'Hai scelto tu il tono' : 'Il tono l\'ho scelto io in base a come ti hanno scritto'}</p>
     <button class="secondario" data-attivita="${esc(m.id)}">${icona('attivita')}Aggiungi alle cose da fare</button>`;
 }
 
@@ -773,9 +796,9 @@ function disegnaAttivita() {
     : aperte ? `Ti ${aperte === 1 ? 'manca una cosa' : 'mancano ' + aperte + ' cose'}. Una alla volta` : 'Hai finito tutto. Ottimo lavoro';
   $('dafare').innerHTML = `
     ${piccio(elenco.length && !aperte ? 'balla' : 'pensa', frase)}
-    <header class="testata"><h1>Da fare</h1><p class="sec">Le cose da fare nate dalle tue mail. Spunta quando hai finito</p></header>
-    ${nuove.length ? `<h2 class="sezione">Trovate nelle mail <span class="quanti">${nuove.length}</span></h2>
-      <div class="lista">${nuove.map((a, i) => `<div class="proposta" style="--i:${i}"><span>${esc(a.testo)}</span><div class="proposta-azioni"><button class="chip" data-attivita="${esc(a.id)}">${icona('piu')}Aggiungi</button><button class="link" data-togli-proposta="${esc(a.id)}">Già fatto</button></div></div>`).join('')}</div>` : ''}
+    <header class="testata"><h1>Da fare</h1><p class="sec">Le cose che le mail ti chiedono di fare. Quando hai finito, tocca il cerchio</p></header>
+    ${nuove.length ? `<h2 class="sezione">Pilù le ha trovate nelle mail <span class="quanti">${nuove.length}</span></h2>
+      <div class="lista">${nuove.map((a, i) => `<div class="proposta" style="--i:${i}"><span>${esc(a.testo)}</span><div class="proposta-azioni"><button class="chip" data-attivita="${esc(a.id)}">${icona('piu')}Aggiungi alla lista</button><button class="link" data-togli-proposta="${esc(a.id)}">Già fatto</button></div></div>`).join('')}</div>` : ''}
     <h2 class="sezione">Le tue cose da fare ${aperte ? `<span class="quanti">${aperte} da finire</span>` : ''}</h2>
     ${elenco.length ? `<div class="lista">${elenco.map((a, i) => {
       const [cl, q] = a.scadenza ? quandoTesto(a.scadenza) : ['', ''];
@@ -964,6 +987,9 @@ function disegnaImpostazioni() {
     <h2 class="sezione">I tuoi account</h2>
     <div class="lista">${elencoConti().map((e, i) => `<div class="persona" style="--i:${i}">${faccia(e)}<span>${esc(e)}${e === attivo ? ' <em class="in-uso">in uso</em>' : ''}</span><button class="link" data-scollega="${esc(e)}">Scollega</button></div>`).join('')}
       <div class="persona"><button class="secondario" data-aggiungi="1">${icona('piu')}Aggiungi un altro account Gmail</button></div></div>
+
+    <h2 class="sezione">Aiuto</h2>
+    <div class="persona"><span>Come si usa Pilù, in poche righe</span><button class="secondario" data-guida="1">Apri la guida</button></div>
 
     <h2 class="sezione">Permessi</h2>
     <div class="persona"><span>${riassuntoPermessi()}</span><button class="secondario" data-permessi="1">Controlla</button></div>
@@ -1170,6 +1196,22 @@ function disegnaPermessi() {
   if (fuori && !installata()) fuori.hidden = true;
 }
 
+// Guida in poche righe: si apre la prima volta e si riapre dalle Impostazioni.
+const GUIDA = [
+  ['oggi', 'Oggi', 'Chi aspetta una tua risposta e cosa scade oggi'],
+  ['posta', 'Posta', 'Tutte le mail, le importanti in alto. Scorri una mail a sinistra per archiviarla'],
+  ['matita', 'Rispondere', 'Apri una mail e scegli cosa dire: scrivo io il testo, tu lo controlli e lo invii'],
+  ['attivita', 'Da fare', 'Le cose che le mail ti chiedono. Tocca il cerchio quando le hai fatte'],
+  ['aggiorna', 'Mail nuove', 'Tira giù la pagina per controllare se è arrivato qualcosa'],
+];
+function apriGuida() {
+  $('guidaLista').innerHTML = GUIDA.map(([ico, t, d]) => `<li class="permesso"><span class="permesso-ico">${icona(ico)}</span><span class="permesso-testo"><b>${t}</b><span class="sec">${d}</span></span></li>`).join('');
+  if (!$('finestraGuida').open) { $('finestraGuida').showModal(); $('finestraGuida').scrollTop = 0; $('finestraGuida').querySelector('form').scrollTop = 0; }
+}
+$('finestraGuida').addEventListener('close', () => {
+  if (!localStorage.getItem('posta:permessiVisti')) { localStorage.setItem('posta:permessiVisti', '1'); setTimeout(apriPermessi, 300); }
+});
+
 function apriPermessi() {
   disegnaPermessi();
   if (!$('finestraPermessi').open) $('finestraPermessi').showModal();
@@ -1275,6 +1317,7 @@ document.addEventListener('click', (e) => {
   else if (d.rispondi) apriBozza(d.rispondi, Number(d.sugg));
   else if (d.bozzaAuto) apriBozza(d.bozzaAuto, -2);
   else if (d.permessi) apriPermessi();
+  else if (d.guida) apriGuida();
   else if (d.perm) chiediPermesso(d.perm);
   else if (d.passi) { const el = $(d.passi); el.hidden = !el.hidden; }
   else if (d.archivia) archivia(d.archivia);
@@ -1386,4 +1429,14 @@ function demo() {
     m('c', 'Laura Bianchi <laura.bianchi@gmail.example>', 'Cena di sabato', 'Ciao! Ci siete sabato sera? Fammi sapere così prenoto il tavolo per tutti. Un abbraccio', [], 12),
     m('d', 'Enel Energia <noreply@enel-esempio.it>', 'La tua bolletta è disponibile', 'Importo 84,20 euro, scadenza il 28/12. Puoi pagare online o in posta.', ['CATEGORY_UPDATES'], 20),
   ];
+}
+
+// Se l'ultimo account usato ha ancora l'accesso valido, si entra subito, senza scegliere la mail e senza intro.
+{
+  const ultimo = localStorage.getItem(CHIAVE_ULTIMO);
+  if (ultimo && elencoConti().includes(ultimo) && (DEMO || tokenDi(ultimo))) {
+    attivo = ultimo;
+    if (DEMO) conti.set(ultimo, { token: 'prova', scade: Infinity });
+    avvia({ conIntro: false });
+  }
 }
