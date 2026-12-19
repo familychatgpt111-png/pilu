@@ -37,6 +37,8 @@ export const isNewsletter = (m) => m.unsubscribe || m.labels.includes('CATEGORY_
 
 // Le mail automatiche (noreply) non aspettano risposta.
 const automatica = (m) => /no-?reply|do-?not-?reply|notific|mailer-daemon/.test(m.fromEmail || '');
+// Giorni interi passati dalla mail (0 = oggi). Mail senza data valida: 0.
+export const giorniDa = (m, oggi = new Date()) => (m.date > 0 ? Math.max(0, Math.round((giorno(oggi) - giorno(new Date(m.date))) / 864e5)) : 0);
 export const aspettaRisposta = (m) => !m.lastFromMe && !isNewsletter(m) && !automatica(m) && DOMANDE.some((k) => testo(m).includes(k));
 
 // Punteggio e motivi. importanti = elenco di indirizzi o nomi scelti dall'utente.
@@ -55,7 +57,11 @@ export function priorita(m, importanti = [], oggi = new Date()) {
   if (parola) { punti += 3; if (!(scad && /scad|entro/.test(parola))) motivi.unshift(`c'è scritto "${parola}"`); }
   if (m.labels.includes('STARRED')) { punti += 2; motivi.push('con stella'); }
   if (m.labels.includes('IMPORTANT')) { punti += 1; motivi.push('Gmail la segna importante'); }
-  if (aspettaRisposta(m)) { punti += 2; motivi.push('aspetta una risposta'); }
+  if (aspettaRisposta(m)) {
+    const giorni = giorniDa(m, oggi);
+    punti += 2 + Math.min(giorni, 3); // più aspetta, più sale
+    motivi.push(giorni >= 1 ? `ti aspetta da ${giorni === 1 ? 'ieri' : giorni + ' giorni'}` : 'aspetta una risposta');
+  }
   if (m.labels.includes('UNREAD')) punti += 1;
   if (news) { punti -= 4; motivi.push('newsletter o promozione'); }
   if (m.risposto) { punti -= 2; motivi.push('hai già risposto'); }

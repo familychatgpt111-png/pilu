@@ -1,5 +1,5 @@
 import { GOOGLE_CLIENT_ID } from './config.js';
-import { riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js';
+import { giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=28';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -527,7 +527,7 @@ const ora = (d) => {
 };
 const nome = (m) => m.from.split('<')[0].replace(/"/g, '').trim() || m.fromEmail;
 const faccia = (testo, grande = false) => `<span class="faccia" style="--c:${coloreDi(testo)}${grande ? ';width:48px;height:48px' : ''}" aria-hidden="true">${esc((testo.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase())}</span>`;
-const classeMotivo = (t) => (t.includes('già risposto') ? 'p-news' : t.includes('persona') ? 'p-persona' : /urgent|scade oggi|scritto/.test(t) ? 'p-urgente' : t.includes('risposta') ? 'p-risposta' : t.includes('newsletter') ? 'p-news' : '');
+const classeMotivo = (t) => (/già risposto|Gmail/.test(t) ? 'p-news' : /aspetta/.test(t) ? 'p-risposta' : t.includes('persona') ? 'p-persona' : /urgent|scade oggi|scritto/.test(t) ? 'p-urgente' : t.includes('risposta') ? 'p-risposta' : t.includes('newsletter') ? 'p-news' : '');
 const motivi = (m) => (m.motivi?.length ? `<p class="perche">${m.motivi.map((x) => `<span class="${classeMotivo(x)}">${esc(x.charAt(0).toUpperCase() + x.slice(1))}</span>`).join('')}</p>` : '');
 
 function riga(m, i, conMotivo) {
@@ -583,6 +583,8 @@ function frasePilu(r, nuove) {
   if (fuoriPosto.length) return `${ciao} ${fuoriPosto.length === 1 ? 'Una mail che ti serve è finita fuori posto' : `${fuoriPosto.length} mail che ti servono sono finite fuori posto`}: ${fuoriPosto.length === 1 ? "te l'ho messa" : 'te le ho messe'} qui sotto`;
   if (!messaggi.length) return `${ciao} Questa settimana non è arrivato niente. Tutto tranquillo`;
   if (r.scadonoOggi.length) return r.scadonoOggi.length === 1 ? `${ciao} Oggi scade una cosa: te l'ho messa qui sotto` : `${ciao} Oggi scadono ${r.scadonoOggi.length} cose: te le ho messe qui sotto`;
+  const attesa = r.daRispondere.map((m) => [m, giorniDa(m)]).sort((a, b) => b[1] - a[1])[0];
+  if (attesa && attesa[1] >= 2) return `${ciao} ${nome(attesa[0])} ti aspetta da ${attesa[1]} giorni${r.daRispondere.length > 1 ? `, e in tutto ${r.daRispondere.length} persone aspettano una risposta` : ''}`;
   if (r.daRispondere.length) return `${ciao} ${r.daRispondere.length === 1 ? 'Una persona aspetta' : r.daRispondere.length + ' persone aspettano'} una tua risposta`;
   if (nuove) return `${ciao} ${nuove === 1 ? 'È arrivata una mail nuova' : `Sono arrivate ${nuove} mail nuove`}, niente di urgente`;
   return `${ciao} Niente di urgente oggi. Ti ho messo tutto in ordine`;
@@ -619,8 +621,18 @@ function disegnaPosta(r = riassunto(messaggi, leggi('persone', []))) {
     </form>
     ${ricerca ? `<h2 class="sezione">Risultati per “${esc(ricerca.q)}” <span class="quanti">${ricerca.risultati.length}</span><button type="button" class="link" data-fine-ricerca="1" style="margin-left:auto">Torna alla posta</button></h2>
       ${lista(ricerca.risultati, vuoto('Nessun risultato', 'Prova con un\'altra parola o con il nome di chi ti ha scritto', 'cerca'))}`
-      : lista(r.ordinati, vuoto('Nessuna mail', 'Negli ultimi 7 giorni non è arrivato niente'), true)}`;
+      : postaOrdinata(r.ordinati)}`;
 }
+
+// Prima le mail vere, poi newsletter e promozioni raccolte in un gruppo chiuso: si apre con un tocco.
+let promoAperte = false;
+function postaOrdinata(ordinati) {
+  if (!ordinati.length) return vuoto('Nessuna mail', 'Negli ultimi 7 giorni non è arrivato niente');
+  const promo = ordinati.filter(isNewsletter), vere = ordinati.filter((m) => !isNewsletter(m));
+  return `${lista(vere, vuoto('Solo newsletter e promozioni', 'Questa settimana non ti ha scritto nessuno di persona'), true)}
+    ${promo.length ? `<details class="promo" ${promoAperte ? 'open' : ''}><summary><span>${icona('posta')}Newsletter e promozioni</span><span class="quanti">${promo.length}</span></summary>${lista(promo, '', false)}</details>` : ''}`;
+}
+document.addEventListener('toggle', (e) => { if (e.target.classList?.contains('promo')) promoAperte = e.target.open; }, true);
 
 async function cerca(q) {
   q = q.trim();
@@ -1048,10 +1060,10 @@ function disegnaImpostazioni() {
       <div class="persona"><button class="secondario" data-aggiungi="1">${icona('piu')}Aggiungi un altro account Gmail</button></div></div>
 
     <h2 class="sezione">Aiuto</h2>
-    <div class="persona"><span>Come si usa Pilù, in poche righe</span><button class="secondario" data-guida="1">Apri la guida</button></div>
+    <div class="lista"><div class="persona"><span>Come si usa Pilù, in poche righe</span><button class="secondario" data-guida="1">Apri la guida</button></div></div>
 
     <h2 class="sezione">Permessi</h2>
-    <div class="persona"><span>${riassuntoPermessi()}</span><button class="secondario" data-permessi="1">Controlla</button></div>
+    <div class="lista"><div class="persona"><span>${riassuntoPermessi()}</span><button class="secondario" data-permessi="1">Controlla</button></div></div>
 
     <h2 class="sezione">Risposta automatica</h2>
     <label class="interruttore">

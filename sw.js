@@ -1,12 +1,13 @@
 // Tiene in cache solo i file dell'app; le mail non vengono mai salvate.
-const CACHE = 'posta-v27';
+const CACHE = 'posta-v28';
+// A ogni versione: cambia anche ?v= in index.html (style.css, app.js) e in app.js (rules.js), così il browser non mescola file vecchi e nuovi.
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'rules.js', 'config.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon.svg', 'piccio.svg', 'privacy.html'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((n) => n !== CACHE).map((n) => caches.delete(n))))));
 self.addEventListener('fetch', (e) => {
   if (new URL(e.request.url).origin !== location.origin) return;
   // no-cache: controlla sempre se c'è una versione nuova, così non resta un app.js vecchio
-  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then((r) => { const copia = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copia)); return r; }).catch(() => caches.match(e.request)));
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then((r) => { const copia = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copia)); return r; }).catch(() => caches.match(e.request, { ignoreSearch: true })));
 });
 
 // Tocco su una notifica: porta in primo piano Pilù e apre la mail.

@@ -112,3 +112,10 @@ test('mail a cui hai già risposto', () => {
   assert.equal(attivita(mail({ snippet: 'Mi mandi il preventivo?', risposto: true }), oggi), null);
   assert.ok(attivita(mail({ snippet: 'Mandami il preventivo entro venerdì', risposto: true }), oggi));
 });
+
+test('da quanto aspetta una risposta', () => {
+  const ieri = new Date(2026, 11, 15, 10).getTime(), tre = new Date(2026, 11, 13, 10).getTime();
+  assert.ok(priorita(mail({ snippet: 'Mi fai sapere?', date: ieri }), [], oggi).motivi.includes('ti aspetta da ieri'));
+  assert.ok(priorita(mail({ snippet: 'Mi fai sapere?', date: tre }), [], oggi).motivi.includes('ti aspetta da 3 giorni'));
+  assert.ok(priorita(mail({ snippet: 'Mi fai sapere?', date: tre }), [], oggi).punti > priorita(mail({ snippet: 'Mi fai sapere?', date: ieri }), [], oggi).punti);
+});
