@@ -1,5 +1,5 @@
 // Tiene in cache solo i file dell'app; le mail non vengono mai salvate.
-const CACHE = 'posta-v20';
+const CACHE = 'posta-v21';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'rules.js', 'config.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon.svg', 'piccio.svg', 'privacy.html'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((n) => n !== CACHE).map((n) => caches.delete(n))))));
