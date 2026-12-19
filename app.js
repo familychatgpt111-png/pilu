@@ -192,10 +192,16 @@ function disegnaConti() {
 }
 
 // ---------- Gmail ----------
-async function gmail(percorso, opzioni = {}) {
+async function gmail(percorso, opzioni = {}, tentativo = 0) {
   const t = tokenAttivo();
   if (!t) throw new Error('scaduto');
   const r = await fetch(API + percorso, { ...opzioni, headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' } });
+  // 429 = troppe richieste insieme: aspetta e riprova (1s, 2s, 4s)
+  if (r.status === 429 && tentativo < 3) {
+    await new Promise((ok) => setTimeout(ok, 1000 * 2 ** tentativo));
+    return gmail(percorso, opzioni, tentativo + 1);
+  }
+  if (r.status === 429) throw new Error('Gmail chiede di rallentare: riprova tra un minuto');
   if (r.status === 401) { conti.delete(attivo); throw new Error('scaduto'); }
   if (r.status === 403) throw new Error('Google non dà il permesso: controlla la guida, sezione permessi');
   if (!r.ok) throw new Error(`Gmail ha risposto con l'errore ${r.status}`);
@@ -206,7 +212,12 @@ const modifica = (id, cosa) => (DEMO ? Promise.resolve() : gmail(`/messages/${id
 async function leggiMail(q, quante) {
   const elenco = await gmail('/messages?' + new URLSearchParams({ q, maxResults: String(quante) }));
   const intestazioni = ['From', 'To', 'Cc', 'Subject', 'Date', 'List-Unsubscribe', 'Message-ID', 'Reply-To'].map((h) => `metadataHeaders=${h}`).join('&');
-  const pieni = await Promise.all((elenco.messages || []).map((m) => gmail(`/messages/${m.id}?format=metadata&${intestazioni}`)));
+  // Gmail accetta poche richieste insieme per utente: a gruppi di 5
+  const ids = (elenco.messages || []).map((m) => m.id);
+  const pieni = [];
+  for (let i = 0; i < ids.length; i += 5) {
+    pieni.push(...await Promise.all(ids.slice(i, i + 5).map((id) => gmail(`/messages/${id}?format=metadata&${intestazioni}`))));
+  }
   return pieni.map((m) => {
     const h = Object.fromEntries((m.payload.headers || []).map((x) => [x.name.toLowerCase(), x.value]));
     const from = h.from || '';
