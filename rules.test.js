@@ -104,3 +104,11 @@ test('mail fuori posto: solo quelle che servono', async () => {
   assert.equal(serveFuoriPosto(mail({ fromEmail: 'news@shop.it', unsubscribe: true, snippet: 'Solo oggi' }), { oggi }), null);
   assert.match(serveFuoriPosto(spam({ from: 'Capo <capo@ditta.it>', fromEmail: 'capo@ditta.it' }), { importanti: ['capo@ditta.it'] }), /importante/);
 });
+
+test('mail a cui hai già risposto', () => {
+  const m = mail({ snippet: 'Mi mandi il preventivo?', risposto: true, lastFromMe: true });
+  assert.equal(aspettaRisposta(m), false);
+  assert.ok(priorita(m, [], oggi).motivi.includes('hai già risposto'));
+  assert.equal(attivita(mail({ snippet: 'Mi mandi il preventivo?', risposto: true }), oggi), null);
+  assert.ok(attivita(mail({ snippet: 'Mandami il preventivo entro venerdì', risposto: true }), oggi));
+});

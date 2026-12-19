@@ -25,7 +25,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; overscroll-behavior-y: none; } /* niente ricarica del browser tirando giù: lo fa Pilù */
 body { margin: 0; min-height: 100dvh; background: var(--sfondo); color: var(--testo); font: 16px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
 h1, h2, h3 { font-weight: 600; letter-spacing: -0.01em; margin: 0; }
 p { margin: 0; }
@@ -59,7 +59,6 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .link .ico { width: 18px; height: 18px; }
 .icona-btn { width: 40px; height: 40px; background: rgba(255, 255, 255, 0.7); color: var(--sec); border-radius: 12px; }
 .icona-btn:hover { background: #fff; color: var(--testo); }
-.icona-btn.gira .ico { animation: gira 800ms var(--morbida) infinite; }
 .chip { padding: 8px 14px; border-radius: 999px; font-size: 15px; background: var(--accento-chiaro); color: #3443b8; }
 .chip:hover { transform: translateY(-2px); }
 .chip.rosa { background: var(--rosa); color: #a3264a; }
@@ -272,7 +271,6 @@ dialog::backdrop { background: rgba(30, 27, 58, 0.35); backdrop-filter: blur(3px
 @keyframes appare { from { opacity: 0; transform: translateY(10px); } }
 @keyframes appare-piano { from { opacity: 0; } }
 @keyframes rimbalzo { 0% { transform: scale(0.6); } 100% { transform: scale(1); } }
-@keyframes gira { to { transform: rotate(360deg); } }
 @keyframes vola { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-22px) rotate(4deg); } }
 @keyframes luccica { to { background-position: -200% 0; } }
 @keyframes coriandolo { to { transform: translate(var(--dx), var(--dy)) rotate(var(--r)); opacity: 0; } }
@@ -676,3 +674,27 @@ dialog::backdrop { background: rgba(30, 27, 58, 0.35); backdrop-filter: blur(3px
 .lettore-fuori { margin-bottom: 16px; }
 .lettore-fuori .fuori-perche { margin-top: 0; }
 .accesso .nota a { display: inline-block; padding: 8px 0; margin: -8px 0; }
+
+/* Aggiorna: Pilù scende dall'alto */
+.tirare { position: fixed; z-index: 25; display: flex; align-items: center; gap: 8px; padding: 6px 16px 6px 8px; border-radius: 999px; background: var(--superficie); box-shadow: var(--ombra); font-size: 14px; font-weight: 600; white-space: nowrap; pointer-events: none;
+  transform: translate(-50%, calc((var(--tira, 0) - 1) * 24px)); opacity: var(--tira, 0); transition: transform 220ms var(--morbida), opacity 220ms; }
+.tirare.tira, .tirare.pronto { transition: none; }
+.tirare.lavora, .tirare.fatto, .tirare.errore { --tira: 1; }
+.tirare.esce { --tira: 0; }
+.tirare-pilu { width: 34px; height: 34px; flex-shrink: 0; display: block; }
+.tirare-pilu svg { width: 100%; height: 100%; overflow: visible; }
+.tirare.tira .tirare-pilu svg { transform: rotate(calc(var(--tira) * -12deg)); }
+.tirare.pronto .tirare-pilu svg { transform: rotate(-12deg) translateY(-2px); transition: transform 160ms; }
+.tirare.lavora .tirare-pilu svg { animation: tirare-vola 0.9s ease-in-out infinite; }
+.tirare.lavora .pc-ala-sx { animation: pc-sbatte 0.2s ease-in-out infinite alternate; }
+.tirare.lavora .pc-ala-dx { animation: pc-sbatte-dx 0.2s ease-in-out infinite alternate; }
+.tirare.fatto .tirare-pilu svg { animation: tirare-salto 500ms var(--molla); }
+.tirare.errore { color: #a12a1a; }
+@keyframes tirare-vola { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-4px) rotate(4deg); } }
+@keyframes tirare-salto { 0% { transform: translateY(0); } 40% { transform: translateY(-8px) rotate(-8deg); } 100% { transform: none; } }
+.proposta-azioni { display: flex; flex-direction: column; align-items: center; gap: 2px; flex-shrink: 0; }
+.proposta-azioni .link { font-size: 13px; padding: 8px; min-height: 36px; }
+/* I numeri di Oggi portano alla sezione senza che la barra in alto copra il titolo */
+#sez-risposta, #sez-scadenze { scroll-margin-top: 16px; }
+@media (max-width: 1023px) { #sez-risposta, #sez-scadenze { scroll-margin-top: 150px; } }
+.tirare { box-shadow: var(--ombra), 0 0 0 1px var(--linea); }

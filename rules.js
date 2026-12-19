@@ -58,6 +58,7 @@ export function priorita(m, importanti = [], oggi = new Date()) {
   if (aspettaRisposta(m)) { punti += 2; motivi.push('aspetta una risposta'); }
   if (m.labels.includes('UNREAD')) punti += 1;
   if (news) { punti -= 4; motivi.push('newsletter o promozione'); }
+  if (m.risposto) { punti -= 2; motivi.push('hai già risposto'); }
   return { punti, motivi };
 }
 
@@ -82,6 +83,7 @@ export function attivita(m, oggi = new Date()) {
   const azione = AZIONI.find((k) => t.includes(k));
   const scad = trovaScadenza(m, oggi);
   if (!azione && !scad) return null;
+  if (m.risposto && !(scad && scad >= giorno(oggi))) return null; // hai già risposto e non c'è una scadenza da ricordare
   const nome = m.from.split('<')[0].trim() || m.fromEmail;
   const giorni = scad ? Math.round((scad - giorno(oggi)) / 864e5) : null;
   const quando = scad ? (giorni === 0 ? ' entro oggi' : giorni === 1 ? ' entro domani'

@@ -279,7 +279,26 @@ async function leggiMail(q, quante) {
     };
   });
 }
-const caricaMail = () => (DEMO ? demo() : leggiMail('in:inbox newer_than:7d', 50));
+const caricaMail = async () => {
+  if (DEMO) return demo();
+  const chi = attivo;
+  return segnaRisposte(await leggiMail('in:inbox newer_than:7d', 50), chi);
+};
+// Capisce da solo a quali mail hai già risposto (anche da Gmail o da un'altra app): nello stesso filo c'è una tua mail più recente.
+async function segnaRisposte(lista, chi = attivo) {
+  const fili = new Set(lista.filter((m) => !m.lastFromMe).map((m) => m.threadId));
+  if (!fili.size) return lista;
+  try {
+    const inviate = await gmail('/messages?' + new URLSearchParams({ q: 'in:sent newer_than:30d', maxResults: '100' }), { chi });
+    const mie = (inviate.messages || []).filter((x) => fili.has(x.threadId));
+    const ultima = {};
+    for (let i = 0; i < mie.length; i += 5) {
+      const [gruppo] = await Promise.all([Promise.all(mie.slice(i, i + 5).map((x) => gmail(`/messages/${x.id}?format=minimal`, { chi }))), new Promise((ok) => setTimeout(ok, 250))]);
+      gruppo.forEach((x) => { ultima[x.threadId] = Math.max(ultima[x.threadId] || 0, Number(x.internalDate)); });
+    }
+    return lista.map((m) => (ultima[m.threadId] > m.date ? { ...m, lastFromMe: true, risposto: true } : m));
+  } catch { return lista; } // senza questo controllo l'app funziona lo stesso
+}
 function decodifica(s) { const t = document.createElement('textarea'); t.innerHTML = s; return t.value; }
 // Le mail in HTML portano righe fatte solo di spazi e caratteri invisibili (usati dalle newsletter per
 // riempire l'anteprima): senza toglierli si vedono buchi enormi tra un paragrafo e l'altro.
@@ -333,13 +352,16 @@ function avviaIntro() {
   };
 }
 
+// Torna true se la posta è stata letta. Dentro l'app (aggiorna, cambio account) niente intro né schermata di caricamento.
+let ultimoConto = '';
 async function avvia() {
   const primaVolta = $('guscio').hidden;
   await piluPronto;
-  const intro = primaVolta ? avviaIntro() : null;
+  // L'intro solo al primo ingresso della sessione: se la pagina si ricarica non riparte.
+  const intro = primaVolta && !sessionStorage.getItem('pilu:intro') ? avviaIntro() : null;
+  if (intro) sessionStorage.setItem('pilu:intro', '1');
   if (primaVolta && !intro) $('caricamento').hidden = false;
   $('accedi').disabled = true; $('accedi').textContent = 'Un attimo…';
-  $('aggiorna').classList.add('gira');
   const per = attivo;
   try {
     await piluPronto;
@@ -351,23 +373,72 @@ async function avvia() {
     if (intro) await intro.fine;
     $('accesso').hidden = true; $('guscio').hidden = false;
     disegnaConti();
-    animaIngresso();
-    transizione(disegna);
+    if (primaVolta || ultimoConto !== attivo) animaIngresso(); // aggiornare non rifà le entrate animate
+    ultimoConto = attivo;
+    disegna();
     if (leggi('auto', false)) { preparaBozze(messaggi); avviaAuto(); }
     if (inSospeso) setTimeout(riapriSospeso, 600);
     setTimeout(cercaFuoriPosto, DEMO ? 1200 : 2000); // dopo, così non si sommano troppe richieste a Gmail
     navigator.storage?.persist?.(); // chiede al browser di non cancellare da solo i dati salvati
     if (!localStorage.getItem('posta:permessiVisti')) { localStorage.setItem('posta:permessiVisti', '1'); setTimeout(apriPermessi, 900); }
+    return true;
   } catch (e) {
     if (attivo === per) errore(e.message === 'scaduto' ? 'L\'accesso è scaduto: tocca il tuo account per rientrare.' : 'Non riesco a leggere la posta. ' + e.message);
+    return false;
   } finally {
     disegnaRientro();
     $('caricamento').hidden = true;
     intro?.chiudi();
-    $('aggiorna').classList.remove('gira');
   }
 }
-$('aggiorna').onclick = () => (tokenAttivo() || DEMO ? avvia() : chiediAccesso(attivo));
+
+// ---------- Aggiorna: tirando giù la pagina o con il bottone in alto ----------
+// Pilù scende dall'alto: mentre controlla sbatte le ali, poi dice quante mail nuove sono arrivate.
+let aggiornando = false;
+function tirare(stato, testo = '', quanto = 0) {
+  const t = $('tirare');
+  if (!t.firstElementChild.innerHTML && svgBase) t.firstElementChild.innerHTML = pilu();
+  const testa = document.querySelector('.lato').getBoundingClientRect(), c = document.querySelector('.contenuto').getBoundingClientRect();
+  t.style.top = `${largo() ? 16 : testa.bottom + 8}px`;
+  t.style.left = `${c.left + c.width / 2}px`;
+  t.className = `tirare ${stato}`;
+  if (testo) t.lastElementChild.textContent = testo;
+  t.style.setProperty('--tira', quanto);
+  t.hidden = stato === 'via';
+}
+async function aggiornaPosta() {
+  if (aggiornando) return;
+  if (!DEMO && !tokenAttivo()) { tirare('via'); return chiediAccesso(attivo); }
+  aggiornando = true;
+  tirare('lavora', 'Controllo la posta…', 1);
+  const prima = new Set(messaggi.map((m) => m.id)), inizio = Date.now();
+  const ok = await avvia();
+  await new Promise((r) => setTimeout(r, Math.max(0, 700 - (Date.now() - inizio)))); // abbastanza per vederlo
+  const nuove = messaggi.filter((m) => !prima.has(m.id)).length;
+  tirare(ok ? 'fatto' : 'errore', !ok ? 'Non riesco a controllare' : nuove ? (nuove === 1 ? 'È arrivata 1 mail nuova' : `Sono arrivate ${nuove} mail nuove`) : 'Nessuna mail nuova', 1);
+  setTimeout(() => { tirare('esce', '', 0); setTimeout(() => { tirare('via'); aggiornando = false; }, 300); }, 1500);
+}
+$('aggiorna').onclick = aggiornaPosta;
+(() => {
+  let y0 = null, x0 = 0, tira = 0;
+  const libero = () => !$('guscio').hidden && scrollY <= 0 && aperta === null && !document.querySelector('dialog[open]') && !aggiornando;
+  addEventListener('touchstart', (e) => { y0 = libero() && e.touches.length === 1 ? e.touches[0].clientY : null; x0 = e.touches[0].clientX; tira = 0; }, { passive: true });
+  addEventListener('touchmove', (e) => {
+    if (y0 === null) return;
+    const dy = e.touches[0].clientY - y0, dx = e.touches[0].clientX - x0;
+    if (dy <= 0 || scrollY > 0 || Math.abs(dx) > dy) { if (tira) tirare('via'); tira = 0; return; }
+    tira = Math.min(1, dy / 140);
+    tirare(tira >= 0.6 ? 'pronto' : 'tira', tira >= 0.6 ? 'Lascia per aggiornare' : 'Tira giù per aggiornare', tira);
+  }, { passive: true });
+  const fine = () => {
+    if (y0 === null) return;
+    y0 = null;
+    if (tira >= 0.6) aggiornaPosta(); else if (tira) tirare('via');
+    tira = 0;
+  };
+  addEventListener('touchend', fine);
+  addEventListener('touchcancel', () => { y0 = null; if (tira && !aggiornando) tirare('via'); tira = 0; });
+})();
 
 // ---------- Sezioni ----------
 // Niente View Transitions: sul telefono le loro copie finivano sopra la barra in alto e quella in basso.
@@ -392,7 +463,7 @@ const ora = (d) => {
 };
 const nome = (m) => m.from.split('<')[0].replace(/"/g, '').trim() || m.fromEmail;
 const faccia = (testo, grande = false) => `<span class="faccia" style="--c:${coloreDi(testo)}${grande ? ';width:48px;height:48px' : ''}" aria-hidden="true">${esc((testo.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase())}</span>`;
-const classeMotivo = (t) => (t.includes('persona') ? 'p-persona' : /urgent|scade oggi|contiene/.test(t) ? 'p-urgente' : t.includes('risposta') ? 'p-risposta' : t.includes('newsletter') ? 'p-news' : '');
+const classeMotivo = (t) => (t.includes('già risposto') ? 'p-news' : t.includes('persona') ? 'p-persona' : /urgent|scade oggi|contiene/.test(t) ? 'p-urgente' : t.includes('risposta') ? 'p-risposta' : t.includes('newsletter') ? 'p-news' : '');
 const motivi = (m) => (m.motivi?.length ? `<p class="perche">${m.motivi.map((x) => `<span class="${classeMotivo(x)}">${esc(x.charAt(0).toUpperCase() + x.slice(1))}</span>`).join('')}</p>` : '');
 
 function riga(m, i, conMotivo) {
@@ -494,7 +565,7 @@ async function cerca(q) {
     const parole = q.toLowerCase().split(/\s+/);
     const risultati = DEMO
       ? messaggi.filter((m) => parole.every((p) => `${m.from} ${m.subject} ${m.snippet}`.toLowerCase().includes(p)))
-      : await leggiMail(q, 25);
+      : await segnaRisposte(await leggiMail(q, 25), per);
     if (attivo !== per) return;
     ricerca = { q, risultati };
     transizione(() => disegnaPosta());
@@ -696,14 +767,15 @@ function disegnaAttivita() {
   const elenco = leggi('attivita', []).sort((a, b) => a.fatto - b.fatto || (a.scadenza ?? Infinity) - (b.scadenza ?? Infinity));
   const aperte = elenco.filter((a) => !a.fatto).length;
   const gia = new Set(elenco.map((a) => a.id));
-  const nuove = messaggi.map((m) => attivita(m)).filter((a) => a && !gia.has(a.id));
+  const tolte = new Set(leggi('proposteTolte', []));
+  const nuove = messaggi.map((m) => attivita(m)).filter((a) => a && !gia.has(a.id) && !tolte.has(a.id));
   const frase = !elenco.length ? (nuove.length ? `Ho trovato ${nuove.length === 1 ? 'una cosa' : nuove.length + ' cose'} da fare nelle tue mail. Le aggiungo?` : 'Qui finiscono le cose da fare che trovo nelle mail')
     : aperte ? `Ti ${aperte === 1 ? 'manca una cosa' : 'mancano ' + aperte + ' cose'}. Una alla volta` : 'Hai finito tutto. Ottimo lavoro';
   $('dafare').innerHTML = `
     ${piccio(elenco.length && !aperte ? 'balla' : 'pensa', frase)}
     <header class="testata"><h1>Da fare</h1><p class="sec">Le cose da fare nate dalle tue mail. Spunta quando hai finito</p></header>
     ${nuove.length ? `<h2 class="sezione">Trovate nelle mail <span class="quanti">${nuove.length}</span></h2>
-      <div class="lista">${nuove.map((a, i) => `<div class="proposta" style="--i:${i}"><span>${esc(a.testo)}</span><button class="chip" data-attivita="${esc(a.id)}">${icona('piu')}Aggiungi</button></div>`).join('')}</div>` : ''}
+      <div class="lista">${nuove.map((a, i) => `<div class="proposta" style="--i:${i}"><span>${esc(a.testo)}</span><div class="proposta-azioni"><button class="chip" data-attivita="${esc(a.id)}">${icona('piu')}Aggiungi</button><button class="link" data-togli-proposta="${esc(a.id)}">Già fatto</button></div></div>`).join('')}</div>` : ''}
     <h2 class="sezione">Le tue cose da fare ${aperte ? `<span class="quanti">${aperte} da finire</span>` : ''}</h2>
     ${elenco.length ? `<div class="lista">${elenco.map((a, i) => {
       const [cl, q] = a.scadenza ? quandoTesto(a.scadenza) : ['', ''];
@@ -718,7 +790,7 @@ function aggiungiAttivita(id, bottone) {
   const elenco = leggi('attivita', []);
   if (!m) return;
   if (elenco.some((a) => a.id === id)) return avviso('È già tra le cose da fare');
-  const a = attivita(m) || { id, testo: `Rispondere a ${nome(m)}: ${m.subject}`, scadenza: null };
+  const a = attivita(m) || { id, testo: m.risposto ? `${m.subject || 'Mail'} (${nome(m)})` : `Rispondere a ${nome(m)}: ${m.subject}`, scadenza: null };
   elenco.push({ ...a, fatto: false, creata: Date.now() });
   salva('attivita', elenco);
   if (bottone) { const b = bottone.getBoundingClientRect(); cuori(b.left + b.width / 2, b.top); }
@@ -742,7 +814,11 @@ function spuntaAttivita(input) {
 
 function eliminaAttivita(id, bottone) {
   const riga = bottone.closest('.compito');
-  const togli = () => { salva('attivita', leggi('attivita', []).filter((a) => a.id !== id)); disegnaAttivita(); conteggi(); };
+  const elenco = leggi('attivita', []), tolta = elenco.find((a) => a.id === id);
+  const togli = () => {
+    salva('attivita', leggi('attivita', []).filter((a) => a.id !== id)); disegnaAttivita(); conteggi();
+    if (tolta) avviso('Cosa da fare eliminata', { etichetta: 'Annulla', fn: () => { salva('attivita', [...leggi('attivita', []), tolta]); disegnaAttivita(); conteggi(); } });
+  };
   if (ridotto()) return togli();
   riga.animate([{ opacity: 1, transform: 'none', height: riga.offsetHeight + 'px' }, { opacity: 0, transform: 'translateX(40px)', height: '0px', paddingTop: 0, paddingBottom: 0 }], { duration: 320, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }).onfinish = togli;
 }
@@ -1209,6 +1285,7 @@ document.addEventListener('click', (e) => {
   else if (d.aggiungi) accediNuovo();
   else if (d.firmaGmail) prendiFirmaGmail();
   else if (d.rimetti) rimettiInPosta(d.rimetti);
+  else if (d.togliProposta) { salva('proposteTolte', [...leggi('proposteTolte', []), d.togliProposta].slice(-300)); disegnaAttivita(); conteggi(); avviso('Va bene, non te la ripropongo'); }
   else if (d.ignoraFuori) ignoraFuoriPosto(d.ignoraFuori);
   else if (d.togliFirmaGmail) { localStorage.removeItem(chiave('firmaGmail')); disegnaImpostazioni(); avviso('Firma di Gmail tolta: resta quella semplice'); }
   else if (d.togliFirmaImg) { localStorage.removeItem(chiave('firmaImg')); disegnaImpostazioni(); avviso('Immagine tolta dalla firma'); }
@@ -1301,7 +1378,7 @@ function demo() {
     m('4', 'Sara Conti <sara.conti@lavoro-esempio.it>', 'Documenti per il cliente Ferri', 'Ciao, puoi mandarmi entro oggi le schede tecniche per il cliente Ferri? Così preparo l\'offerta. Grazie!', ['UNREAD'], 7),
     m('5', 'Webinar Pro <news@webinar-esempio.it>', 'Ultimi posti per il corso di gennaio', 'Iscriviti ora: sconto del 30% solo oggi. Non perdere l\'occasione.', ['CATEGORY_PROMOTIONS'], 3, { unsubscribe: true }),
     ...(demoArrivata ? [m('7', 'Paolo Verdi <p.verdi@verdi-esempio.it>', 'Appuntamento di giovedì', 'Buongiorno,\n\npuò confermarmi l\'appuntamento di giovedì alle 15 presso il vostro ufficio?\n\nCordiali saluti\nPaolo Verdi', ['UNREAD'], 0)] : []),
-    m('6', 'Andrea Galli <a.galli@studiogalli-esempio.it>', 'Contratto di manutenzione', 'Buongiorno Marco, ti giro la bozza del contratto di manutenzione. Mi fai sapere se va bene così? Grazie, Andrea', [], 80),
+    m('6', 'Andrea Galli <a.galli@studiogalli-esempio.it>', 'Contratto di manutenzione', 'Buongiorno Marco, ti giro la bozza del contratto di manutenzione. Mi fai sapere se va bene così? Grazie, Andrea', [], 80, { lastFromMe: true, risposto: true }),
   ];
   return [
     m('a', 'Officina Ferri <info@officinaferri-esempio.it>', 'La sua auto è pronta', 'Buongiorno,\n\nla sua auto è pronta. Può passare a ritirarla entro domani, dalle 8 alle 18.\n\nCordiali saluti\nOfficina Ferri', ['UNREAD'], 1),
