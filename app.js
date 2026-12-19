@@ -27,8 +27,15 @@ const coloreDi = (s) => COLORI[[...String(s)].reduce((h, c) => (h * 31 + c.charC
 const chiave = (k) => `posta:${attivo}:${k}`;
 const leggi = (k, def) => { try { return JSON.parse(localStorage.getItem(chiave(k))) ?? def; } catch { return def; } };
 const salva = (k, v) => localStorage.setItem(chiave(k), JSON.stringify(v));
-const elencoConti = () => { try { return JSON.parse(localStorage.getItem('posta:conti')) || []; } catch { return []; } };
-const salvaConti = (l) => localStorage.setItem('posta:conti', JSON.stringify([...new Set(l)]));
+// La prova (?demo) tiene i suoi account finti separati, così non compaiono mai nell'app vera.
+const CHIAVE_CONTI = DEMO ? 'prova:conti' : 'posta:conti';
+const elencoConti = () => {
+  try {
+    const l = JSON.parse(localStorage.getItem(CHIAVE_CONTI)) || [];
+    return DEMO ? l : l.filter((e) => !e.endsWith('esempio.it')); // pulizia: versioni vecchie li mescolavano
+  } catch { return []; }
+};
+const salvaConti = (l) => localStorage.setItem(CHIAVE_CONTI, JSON.stringify([...new Set(l)]));
 const tokenAttivo = () => { const c = conti.get(attivo); return c && c.scade > Date.now() ? c.token : null; };
 const trova = (id) => messaggi.find((x) => x.id === id) || ricerca?.risultati.find((x) => x.id === id);
 
@@ -161,6 +168,20 @@ function chiediAccesso(email = '') {
 function errore(t) { $('errore').textContent = t; if (!$('guscio').hidden) avviso(t); }
 $('accedi').onclick = () => chiediAccesso();
 
+// Chi è già entrato su questo dispositivo rientra con un tocco: Google riconosce l'account e non chiede di sceglierlo.
+// Il token non viene salvato (vedi privacy), quindi a ogni apertura serve questo tocco.
+function disegnaRientro() {
+  const l = elencoConti();
+  const accedi = $('accedi');
+  accedi.disabled = false;
+  accedi.textContent = l.length ? 'Usa un altro account' : 'Accedi con Google';
+  accedi.className = l.length ? 'secondario grande' : 'primario grande';
+  $('rientro').hidden = !l.length;
+  $('rientro').innerHTML = l.map((e) => `<button class="primario grande rientra" data-rientra="${esc(e)}"><span class="pallino" style="--c:${coloreDi(e)}">${esc(e[0].toUpperCase())}</span><span>Entra come <b>${esc(e)}</b></span></button>`).join('');
+}
+$('rientro').onclick = (ev) => { const b = ev.target.closest('[data-rientra]'); if (b) { attivo = b.dataset.rientra; chiediAccesso(attivo); } };
+disegnaRientro();
+
 function vaiA(email) {
   if (email === attivo) return;
   attivo = email;
@@ -186,6 +207,7 @@ function scollega(email) {
   if (altro) return vaiA(altro);
   messaggi = [];
   $('guscio').hidden = true; $('accesso').hidden = false;
+  disegnaRientro();
 }
 
 function disegnaConti() {
@@ -236,7 +258,7 @@ async function leggiMail(q, quante) {
     const fromEmail = (from.match(/<([^>]+)>/)?.[1] || from).toLowerCase();
     return {
       id: m.id, threadId: m.threadId, from, fromEmail, replyTo: h['reply-to'] || from, to: h.to || '', cc: h.cc || '',
-      subject: h.subject || '', snippet: decodifica(m.snippet || ''), labels: m.labelIds || [],
+      subject: h.subject || '', snippet: pulisci(decodifica(m.snippet || '')), labels: m.labelIds || [],
       date: Number(m.internalDate), unsubscribe: !!h['list-unsubscribe'], messageId: h['message-id'] || '',
       lastFromMe: fromEmail === attivo.toLowerCase(),
     };
@@ -244,6 +266,13 @@ async function leggiMail(q, quante) {
 }
 const caricaMail = () => (DEMO ? demo() : leggiMail('in:inbox newer_than:7d', 50));
 function decodifica(s) { const t = document.createElement('textarea'); t.innerHTML = s; return t.value; }
+// Le mail in HTML portano righe fatte solo di spazi e caratteri invisibili (usati dalle newsletter per
+// riempire l'anteprima): senza toglierli si vedono buchi enormi tra un paragrafo e l'altro.
+const INVISIBILI = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufeff\uffa0]/g;
+function pulisci(t) {
+  return t.replace(INVISIBILI, '').replace(/\r/g, '').replace(/[ \t\u00a0\u2000-\u200a\u3000]+/g, ' ')
+    .split('\n').map((r) => r.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
 
 // Testo completo di una mail. Mostrato sempre come testo semplice, mai come HTML.
 // shortcut: decodifica tutto come UTF-8; le rare mail in altri set di caratteri possono avere lettere strane.
@@ -265,7 +294,7 @@ async function corpoMail(m) {
     doc.querySelectorAll('style, script, head').forEach((e) => e.remove());
     testo = doc.body.textContent;
   }
-  testo = (testo || m.snippet).replace(/\n{3,}/g, '\n\n').trim();
+  testo = pulisci(testo || m.snippet);
   corpi.set(m.id, testo);
   return testo;
 }
@@ -303,6 +332,7 @@ async function avvia() {
     if (intro) await intro.fine;
     $('accesso').hidden = true; $('guscio').hidden = false;
     disegnaConti();
+    animaIngresso();
     transizione(disegna);
     if (leggi('auto', false)) { preparaBozze(messaggi); avviaAuto(); }
     navigator.storage?.persist?.(); // chiede al browser di non cancellare da solo i dati salvati
@@ -310,7 +340,7 @@ async function avvia() {
   } catch (e) {
     errore(e.message === 'scaduto' ? 'L\'accesso è scaduto: tocca il tuo account per rientrare.' : 'Non riesco a leggere la posta. ' + e.message);
   } finally {
-    $('accedi').disabled = false; $('accedi').textContent = 'Accedi con Google';
+    disegnaRientro();
     $('caricamento').hidden = true;
     intro?.chiudi();
     $('aggiorna').classList.remove('gira');
@@ -325,6 +355,7 @@ function transizione(fn) {
 }
 function mostraScheda(nome) {
   if (nome === scheda) return;
+  animaIngresso();
   transizione(() => {
     scheda = nome;
     document.querySelectorAll('[data-scheda]').forEach((b) => (b.dataset.scheda === nome ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
@@ -351,7 +382,7 @@ function riga(m, i, conMotivo) {
       <div class="mail-testa"><span class="mail-da">${esc(nome(m))}</span>${leggi('bozze', {})[m.id] ? '<span class="bozza-pronta">Bozza pronta</span>' : ''}<span class="ora">${ora(m.date)}</span></div>
       <p class="mail-oggetto">${esc(m.subject || '(senza oggetto)')}</p>
       <p class="mail-anteprima">${esc(m.snippet)}</p>
-      ${conMotivo ? motivi(m) : ''}
+      ${conMotivo ? motivi({ motivi: m.motivi?.slice(0, 2) }) : ''}
     </div></li>`;
 }
 const vuoto = (titolo, testo, ic = 'sole') => `<div class="vuoto">${icona(ic)}<div><b>${esc(titolo)}</b>${esc(testo)}</div></div>`;
@@ -368,7 +399,7 @@ function disegna() {
 }
 
 function conteggi(r = riassunto(messaggi, leggi('persone', []))) {
-  const valori = { oggi: r.daRispondere.length + r.scadonoOggi.length, posta: r.nonLette, dafare: leggi('attivita', []).filter((a) => !a.fatto).length };
+  const valori = { oggi: new Set([...r.daRispondere, ...r.scadonoOggi].map((m) => m.id)).size, posta: r.nonLette, dafare: leggi('attivita', []).filter((a) => !a.fatto).length };
   for (const [k, v] of Object.entries(valori)) {
     const el = document.querySelector(`[data-conteggio="${k}"]`);
     const nuovo = v ? String(v) : '';
@@ -404,8 +435,8 @@ function disegnaOggi(r) {
       <button class="numero azzurro" style="--i:2" data-scorri="sez-scadenze"><b data-conta="${r.scadonoOggi.length}">0</b><span>Scadono oggi</span><small>da non dimenticare</small></button>
     </div>
     <div class="colonne">
-      <section id="sez-scadenze"><h2 class="sezione">Scade oggi</h2>${lista(r.scadonoOggi, vuoto('Niente in scadenza oggi', 'Puoi stare tranquillo'))}</section>
-      <section id="sez-risposta"><h2 class="sezione">Aspettano una tua risposta</h2>${lista(r.daRispondere.slice(0, 6), vuoto('Nessuno ti aspetta', 'Hai risposto a tutti'))}</section>
+      <section id="sez-scadenze"><h2 class="sezione">Scade oggi</h2>${lista(r.scadonoOggi, vuoto('Niente in scadenza oggi', 'Nessuna mail chiede qualcosa per oggi'))}</section>
+      <section id="sez-risposta"><h2 class="sezione">Aspettano una tua risposta</h2>${lista(r.daRispondere.filter((m) => !r.scadonoOggi.includes(m)).slice(0, 6), (r.daRispondere.length ? vuoto('Solo quelle qui sopra', 'Chi aspetta una risposta è già nella lista in scadenza') : vuoto('Nessuno ti aspetta', 'Hai risposto a tutti')))}</section>
     </div>`;
   contaNumeri();
 }
@@ -416,7 +447,7 @@ function disegnaPosta(r = riassunto(messaggi, leggi('persone', []))) {
     ${piccio('salta', ricerca ? 'Ecco cosa ho trovato in tutta la tua posta' : primo ? `In cima c'è ${nome(primo)}${primo.motivi[0] ? ': ' + primo.motivi[0] : ''}` : 'Questa settimana non è arrivato niente')}
     <header class="testata"><h1>Posta</h1><p class="sec">Ultimi 7 giorni, dalle più importanti. Accanto a ogni mail ti dico il perché</p></header>
     <form id="formCerca" class="cerca" role="search">
-      ${icona('cerca')}<input id="testoCerca" type="search" placeholder="Cerca una persona, un argomento, una parola" aria-label="Cerca nella posta" value="${esc(ricerca?.q || '')}" enterkeyhint="search">
+      ${icona('cerca')}<input id="testoCerca" type="search" placeholder="Cerca nella posta" aria-label="Cerca nella posta" value="${esc(ricerca?.q || '')}" enterkeyhint="search">
       <button class="primario">Cerca</button>
     </form>
     ${ricerca ? `<h2 class="sezione">Risultati per “${esc(ricerca.q)}” <span class="quanti">${ricerca.risultati.length}</span><button type="button" class="link" data-fine-ricerca="1" style="margin-left:auto">Torna alla posta</button></h2>
@@ -442,11 +473,22 @@ async function cerca(q) {
   }
 }
 
-// I numeri salgono da 0 al valore vero.
+// Le entrate animate partono solo quando si apre una scheda o si entra: dopo un'azione
+// (archivia, leggi, aggiorna) la pagina si aggiorna ferma, senza far saltare tutto.
+let animaFino = 0, animaTimer;
+function animaIngresso() {
+  const c = document.querySelector('.contenuto');
+  c.classList.add('anima');
+  animaFino = Date.now() + 1400;
+  clearTimeout(animaTimer);
+  animaTimer = setTimeout(() => c.classList.remove('anima'), 1400);
+}
+
+// I numeri salgono da 0 al valore vero (solo all'entrata).
 function contaNumeri() {
   document.querySelectorAll('[data-conta]').forEach((el) => {
     const fine = Number(el.dataset.conta), t0 = performance.now() + 250;
-    if (ridotto() || !fine) return (el.textContent = fine);
+    if (ridotto() || !fine || Date.now() > animaFino) return (el.textContent = fine);
     const passo = (t) => { const k = Math.max(0, Math.min(1, (t - t0) / 800)); el.textContent = Math.round(fine * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(passo); };
     requestAnimationFrame(passo);
   });
@@ -544,6 +586,41 @@ function archivia(id) {
     modifica(id, { addLabelIds: ['INBOX'] }).catch(() => {});
   } });
 }
+
+// Come nelle app di posta: una mail della lista trascinata a sinistra si archivia (con Annulla).
+(() => {
+  let el = null, x0 = 0, y0 = 0, dx = 0, oriz = null, appenaTrascinata = false;
+  addEventListener('pointerdown', (e) => {
+    const m = e.target.closest('.mail[data-apri]');
+    if (!m || e.button !== 0 || !trova(m.dataset.apri)?.labels.includes('INBOX')) return;
+    el = m; x0 = e.clientX; y0 = e.clientY; dx = 0; oriz = null;
+  });
+  addEventListener('pointermove', (e) => {
+    if (!el) return;
+    const mx = e.clientX - x0, my = e.clientY - y0;
+    if (oriz === null && Math.hypot(mx, my) > 8) oriz = Math.abs(mx) > Math.abs(my) * 1.3 && mx < 0;
+    if (!oriz) return;
+    dx = Math.min(0, mx);
+    el.classList.add('scorre');
+    el.style.transform = `translateX(${dx}px)`;
+    el.style.setProperty('--forza', Math.min(1, -dx / 110));
+  });
+  const fine = () => {
+    if (!el) return;
+    const m = el; el = null;
+    if (!oriz) return;
+    appenaTrascinata = true; setTimeout(() => (appenaTrascinata = false), 50);
+    m.classList.remove('scorre');
+    if (dx < -110) {
+      m.style.transform = 'translateX(-110%)'; m.style.opacity = '0';
+      setTimeout(() => archivia(m.dataset.apri), 200);
+    } else { m.style.transform = ''; m.style.removeProperty('--forza'); }
+  };
+  addEventListener('pointerup', fine);
+  addEventListener('pointercancel', fine);
+  // un trascinamento non deve anche aprire la mail
+  addEventListener('click', (e) => { if (appenaTrascinata && e.target.closest('.mail')) { e.stopPropagation(); e.preventDefault(); } }, true);
+})();
 
 // Sul telefono il foglio si chiude trascinandolo in giù.
 (() => {

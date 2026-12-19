@@ -62,3 +62,12 @@ test('le mail automatiche non aspettano risposta', () => {
   assert.equal(aspettaRisposta(mail({ fromEmail: 'noreply@enel.it', snippet: 'Puoi pagare online?' })), false);
   assert.equal(aspettaRisposta(mail({ snippet: 'Puoi confermare?' })), true);
 });
+
+test('promozioni senza scadenza, "entro oggi" nelle cose da fare', () => {
+  const oggi = new Date(2026, 11, 19, 10);
+  const promo = { id: 'p', from: 'Shop <news@shop.it>', fromEmail: 'news@shop.it', subject: 'Sconto', snippet: 'Solo oggi sconto del 30%', labels: ['CATEGORY_PROMOTIONS'], unsubscribe: true };
+  const r = priorita(promo, [], oggi);
+  assert.ok(!r.motivi.includes('scade oggi'));
+  const mail = { id: 'm', from: 'Sara <sara@x.it>', fromEmail: 'sara@x.it', subject: 'Documenti', snippet: 'Puoi mandarmi entro oggi le schede?', labels: [] };
+  assert.match(attivita(mail, oggi).testo, /entro oggi$/);
+});

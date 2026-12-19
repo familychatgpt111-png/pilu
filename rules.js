@@ -46,15 +46,18 @@ export function priorita(m, importanti = [], oggi = new Date()) {
   const t = testo(m);
   const chi = `${m.from} ${m.fromEmail}`.toLowerCase();
   if (importanti.some((p) => p && chi.includes(p.toLowerCase()))) { punti += 4; motivi.push('persona importante'); }
-  const parola = URGENTI.find((k) => t.includes(k));
-  if (parola) { punti += 3; motivi.push(`contiene "${parola}"`); }
-  if (scadeOggi(m, oggi)) { punti += 3; motivi.push('scade oggi'); }
-  else if (trovaScadenza(m, oggi)) { punti += 1; motivi.push('ha una scadenza'); }
+  const news = isNewsletter(m);
+  const scad = news ? null : trovaScadenza(m, oggi); // "solo oggi" di una promozione non è una scadenza
+  const parola = news ? null : URGENTI.find((k) => t.includes(k));
+  if (scad && scad.getTime() === giorno(oggi).getTime()) { punti += 3; motivi.push('scade oggi'); }
+  else if (scad) { punti += 1; motivi.push('ha una scadenza'); }
+  // la parola urgente si mostra solo se non dice la stessa cosa della scadenza
+  if (parola) { punti += 3; if (!(scad && /scaden|entro/.test(parola))) motivi.unshift(`contiene "${parola}"`); }
   if (m.labels.includes('STARRED')) { punti += 2; motivi.push('con stella'); }
   if (m.labels.includes('IMPORTANT')) { punti += 1; motivi.push('Gmail la segna importante'); }
   if (aspettaRisposta(m)) { punti += 2; motivi.push('aspetta una risposta'); }
   if (m.labels.includes('UNREAD')) punti += 1;
-  if (isNewsletter(m)) { punti -= 4; motivi.push('newsletter o promozione'); }
+  if (news) { punti -= 4; motivi.push('newsletter o promozione'); }
   return { punti, motivi };
 }
 
@@ -80,7 +83,9 @@ export function attivita(m, oggi = new Date()) {
   const scad = trovaScadenza(m, oggi);
   if (!azione && !scad) return null;
   const nome = m.from.split('<')[0].trim() || m.fromEmail;
-  const quando = scad ? ` entro ${scad.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'short' })}` : '';
+  const giorni = scad ? Math.round((scad - giorno(oggi)) / 864e5) : null;
+  const quando = scad ? (giorni === 0 ? ' entro oggi' : giorni === 1 ? ' entro domani'
+    : ` entro ${scad.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'short' })}`) : '';
   return { id: m.id, testo: `${m.subject || 'Mail'} (${nome})${quando}`, scadenza: scad ? scad.getTime() : null };
 }
 

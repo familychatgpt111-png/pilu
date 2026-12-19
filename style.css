@@ -68,7 +68,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 
 /* ---------- Sfondo colorato che si muove piano ---------- */
 .sfondo-vivo { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
-.sfondo-vivo i { position: absolute; width: 52vmax; height: 52vmax; border-radius: 50%; filter: blur(80px); opacity: 0.42; animation: deriva 24s ease-in-out infinite alternate; }
+.sfondo-vivo i { position: absolute; width: 52vmax; height: 52vmax; border-radius: 50%; filter: blur(80px); opacity: 0.42;  }
 .sfondo-vivo i:nth-child(1) { background: #ffd36b; left: -16vmax; top: -18vmax; }
 .sfondo-vivo i:nth-child(2) { background: #ffb3cd; right: -18vmax; top: 16vh; animation-duration: 30s; animation-delay: -8s; }
 .sfondo-vivo i:nth-child(3) { background: #b9c8ff; left: 18vw; bottom: -26vmax; animation-duration: 27s; animation-delay: -14s; }
@@ -137,7 +137,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .conteggio.nuovo { animation: rimbalzo 600ms var(--molla); }
 
 .contenuto { max-width: 820px; margin: 0 auto; padding: 8px 16px 32px; view-transition-name: contenuto; }
-.pannello { animation: appare 450ms var(--morbida) both; }
+.pannello { }
 
 /* ---------- Testate delle pagine ---------- */
 .testata { margin: 8px 0 20px; }
@@ -562,4 +562,69 @@ dialog::backdrop { background: rgba(30, 27, 58, 0.35); backdrop-filter: blur(3px
 @keyframes intro-f2 {
   0%, 78% { opacity: 0; transform: translate(-50%, 8px) scale(0.9); }
   84%, 100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+/* ---------- Rientro con un tocco ---------- */
+.rientro { display: grid; gap: 10px; margin-bottom: 10px; max-width: 420px; }
+.rientra { display: flex; align-items: center; gap: 12px; text-align: left; width: 100%; }
+.rientra > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.rientra b { font-weight: 600; }
+.rientra .pallino { flex-shrink: 0; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: #fff; color: var(--c, var(--accento-scuro)); font-weight: 700; font-size: 15px; }
+.secondario.grande { padding: 14px 24px; font-size: 16px; border-radius: 16px; }
+
+/* ---------- Telefono: l'accesso sta tutto in una schermata, senza scorrere ---------- */
+@media (max-width: 1023px) {
+  .accesso { height: 100dvh; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 0; justify-content: space-between;
+    padding: calc(16px + env(safe-area-inset-top)) 20px calc(16px + env(safe-area-inset-bottom)); max-width: 560px; }
+  .accesso-testo { display: contents; }
+  .accesso .marchio { order: 0; margin: 0; }
+  .piccio-scena { order: 1; flex: 1 1 auto; min-height: 0; justify-content: flex-end; gap: 8px; padding: 8px 0; }
+  .piccio-scena .fumetto { font-size: 14px; padding: 8px 12px; }
+  .piccio-grande { width: auto; height: min(30dvh, 230px); aspect-ratio: 384 / 490; }
+  .piccio-grande svg { width: 100%; height: 100%; }
+  .accesso h1 { order: 2; font-size: clamp(26px, 7.4vw, 34px); margin: 4px 0 8px; max-width: none; }
+  .accesso .sec.grande { order: 3; font-size: 15px; line-height: 1.45; margin: 0 0 14px; }
+  .punti { order: 4; margin: 0 0 16px; gap: 8px 12px; }
+  .punti li { font-size: 14px; line-height: 1.25; gap: 8px; }
+  .punti li .ico { width: 28px; height: 28px; padding: 5px; border-radius: 8px; flex-shrink: 0; }
+  .rientro { order: 5; max-width: none; }
+  #accedi { order: 6; width: 100%; }
+  .accesso .errore { order: 7; min-height: 0; margin-top: 6px; font-size: 14px; }
+  .accesso .errore:empty { display: none; }
+  .accesso .nota { order: 8; font-size: 12px; line-height: 1.4; margin-top: 10px; }
+}
+/* telefoni bassi: via le cose meno importanti, in ordine */
+@media (max-width: 1023px) and (max-height: 760px) {
+  .accesso .sec.grande { display: none; }
+  .piccio-grande { height: min(26dvh, 200px); }
+}
+@media (max-width: 1023px) and (max-height: 640px) {
+  .punti { display: none; }
+  .piccio-scena .fumetto { display: none; }
+}
+@media (max-width: 1023px) {
+  .accesso h1 { text-wrap: balance; }
+  .piccio-scena { justify-content: center; }
+}
+.rientro { grid-template-columns: minmax(0, 1fr); }
+.primario.grande.rientra { justify-content: flex-start; padding: 12px 16px; font-size: 16px; min-width: 0; }
+
+/* Entrate animate solo con .anima (vedi animaIngresso in app.js) */
+.contenuto:not(.anima) :is(.mail, .numero, .proposta, .compito, .persona, .piccio-box .piccio, .piccio-box .fumetto:not(.cambia)) { animation: none; }
+
+/* Mail trascinata a sinistra per archiviare */
+.mail { touch-action: pan-y; transition: background-color 180ms, transform 220ms var(--morbida), opacity 200ms; }
+.mail.scorre { transition: none; background: color-mix(in srgb, var(--menta) calc(var(--forza, 0) * 100%), var(--superficie)); }
+.lista-mail-nota { color: var(--muto); font-size: 13px; text-align: center; margin: 10px 0 0; }
+
+/* ---------- Telefono: più spazio alle mail, barra in basso da app ---------- */
+@media (max-width: 1023px) {
+  .piccio-box { gap: 10px; margin: 0 0 4px; }
+  .piccio-box .piccio { width: 64px; }
+  .piccio-box .fumetto { font-size: 14px; line-height: 1.4; padding: 10px 14px; margin-bottom: 10px; }
+  .testata { margin: 4px 0 16px; }
+  .testata h1 { font-size: 26px; }
+  .schede { left: 0; right: 0; bottom: 0; max-width: none; border-radius: 0; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); box-shadow: 0 -1px 0 var(--linea); background: rgba(255, 255, 255, 0.96); }
+  .guscio { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .avviso { bottom: calc(84px + env(safe-area-inset-bottom)); }
 }
