@@ -1,5 +1,5 @@
 import { GOOGLE_CLIENT_ID } from './config.js';
-import { riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime } from './rules.js';
+import { riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // I token restano in memoria, mai salvati. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -15,6 +15,7 @@ let aperta = null;
 let tonoScelto = null;
 let ricerca = null; // { q, risultati }
 const corpi = new Map();
+let fuoriPosto = []; // mail utili finite nello spam o fuori da Posta in arrivo: { ...mail, dove, perche }
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -36,8 +37,9 @@ const elencoConti = () => {
   } catch { return []; }
 };
 const salvaConti = (l) => localStorage.setItem(CHIAVE_CONTI, JSON.stringify([...new Set(l)]));
-const tokenAttivo = () => { const c = conti.get(attivo); return c && c.scade > Date.now() ? c.token : null; };
-const trova = (id) => messaggi.find((x) => x.id === id) || ricerca?.risultati.find((x) => x.id === id);
+const tokenDi = (email) => { const c = conti.get(email); return c && c.scade > Date.now() ? c.token : null; };
+const tokenAttivo = () => tokenDi(attivo);
+const trova = (id) => messaggi.find((x) => x.id === id) || ricerca?.risultati.find((x) => x.id === id) || fuoriPosto.find((x) => x.id === id);
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js');
@@ -61,6 +63,7 @@ const P = {
   cestino: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
   attivita: '<path d="M11 12H3M16 6H3M16 18H3M18 9v6M21 12h-6"/>',
   esterno: '<path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  avviso: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
   immagine: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
   matita: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
   sole: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/>',
@@ -229,18 +232,20 @@ function disegnaConti() {
 }
 
 // ---------- Gmail ----------
+// opzioni.chi: l'account per cui si chiede (di solito quello attivo quando la richiesta è partita).
 async function gmail(percorso, opzioni = {}, tentativo = 0) {
-  const t = tokenAttivo();
+  const { chi = attivo, ...richiesta } = opzioni;
+  const t = tokenDi(chi);
   if (!t) throw new Error('scaduto');
-  const r = await fetch(API + percorso, { ...opzioni, headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' } });
+  const r = await fetch(API + percorso, { ...richiesta, headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' } });
   // 429 = troppe richieste: aspetta (quanto dice Google, se lo dice) e riprova, fino a 5 volte
   if (r.status === 429 && tentativo < 5) {
     const attesa = Number(r.headers.get('Retry-After')) * 1000 || 1000 * 2 ** tentativo;
     await new Promise((ok) => setTimeout(ok, Math.min(attesa, 15000) + Math.random() * 400));
-    return gmail(percorso, opzioni, tentativo + 1);
+    return gmail(percorso, { ...richiesta, chi }, tentativo + 1);
   }
   if (r.status === 429) throw new Error('Gmail chiede di rallentare: riprova tra un minuto');
-  if (r.status === 401) { conti.delete(attivo); throw new Error('scaduto'); }
+  if (r.status === 401) { conti.delete(chi); throw new Error('scaduto'); }
   if (r.status === 403) throw new Error('Google non dà il permesso: controlla la guida, sezione permessi');
   if (!r.ok) throw new Error(`Gmail ha risposto con l'errore ${r.status}`);
   return r.json();
@@ -248,7 +253,8 @@ async function gmail(percorso, opzioni = {}, tentativo = 0) {
 const modifica = (id, cosa) => (DEMO ? Promise.resolve() : gmail(`/messages/${id}/modify`, { method: 'POST', body: JSON.stringify(cosa) }));
 
 async function leggiMail(q, quante) {
-  const elenco = await gmail('/messages?' + new URLSearchParams({ q, maxResults: String(quante) }));
+  const chi = attivo, io = attivo.toLowerCase();
+  const elenco = await gmail('/messages?' + new URLSearchParams({ q, maxResults: String(quante) }), { chi });
   const intestazioni = ['From', 'To', 'Cc', 'Subject', 'Date', 'List-Unsubscribe', 'Message-ID', 'Reply-To'].map((h) => `metadataHeaders=${h}`).join('&');
   // Gmail concede circa 250 "unità" al secondo per utente e ogni mail ne costa 5:
   // a gruppi di 5, con almeno 250 ms per gruppo, si resta sotto la metà del limite.
@@ -256,7 +262,7 @@ async function leggiMail(q, quante) {
   const pieni = [];
   for (let i = 0; i < ids.length; i += 5) {
     const [gruppo] = await Promise.all([
-      Promise.all(ids.slice(i, i + 5).map((id) => gmail(`/messages/${id}?format=metadata&${intestazioni}`))),
+      Promise.all(ids.slice(i, i + 5).map((id) => gmail(`/messages/${id}?format=metadata&${intestazioni}`, { chi }))),
       new Promise((ok) => setTimeout(ok, 250)),
     ]);
     pieni.push(...gruppo);
@@ -269,7 +275,7 @@ async function leggiMail(q, quante) {
       id: m.id, threadId: m.threadId, from, fromEmail, replyTo: h['reply-to'] || from, to: h.to || '', cc: h.cc || '',
       subject: h.subject || '', snippet: pulisci(decodifica(m.snippet || '')), labels: m.labelIds || [],
       date: Number(m.internalDate), unsubscribe: !!h['list-unsubscribe'], messageId: h['message-id'] || '',
-      lastFromMe: fromEmail === attivo.toLowerCase(),
+      lastFromMe: fromEmail === io,
     };
   });
 }
@@ -334,20 +340,26 @@ async function avvia() {
   if (primaVolta && !intro) $('caricamento').hidden = false;
   $('accedi').disabled = true; $('accedi').textContent = 'Un attimo…';
   $('aggiorna').classList.add('gira');
+  const per = attivo;
   try {
     await piluPronto;
-    messaggi = await caricaMail();
+    const nuovi = await caricaMail();
+    if (attivo !== per) return; // nel frattempo è stato scelto un altro account: ci pensa il suo caricamento
+    messaggi = nuovi;
     corpi.clear();
+    if (primaVolta || fuoriPosto[0]?.conto !== attivo) fuoriPosto = [];
     if (intro) await intro.fine;
     $('accesso').hidden = true; $('guscio').hidden = false;
     disegnaConti();
     animaIngresso();
     transizione(disegna);
     if (leggi('auto', false)) { preparaBozze(messaggi); avviaAuto(); }
+    if (inSospeso) setTimeout(riapriSospeso, 600);
+    setTimeout(cercaFuoriPosto, DEMO ? 1200 : 2000); // dopo, così non si sommano troppe richieste a Gmail
     navigator.storage?.persist?.(); // chiede al browser di non cancellare da solo i dati salvati
     if (!localStorage.getItem('posta:permessiVisti')) { localStorage.setItem('posta:permessiVisti', '1'); setTimeout(apriPermessi, 900); }
   } catch (e) {
-    errore(e.message === 'scaduto' ? 'L\'accesso è scaduto: tocca il tuo account per rientrare.' : 'Non riesco a leggere la posta. ' + e.message);
+    if (attivo === per) errore(e.message === 'scaduto' ? 'L\'accesso è scaduto: tocca il tuo account per rientrare.' : 'Non riesco a leggere la posta. ' + e.message);
   } finally {
     disegnaRientro();
     $('caricamento').hidden = true;
@@ -397,6 +409,14 @@ const vuoto = (titolo, testo, ic = 'sole') => `<div class="vuoto">${icona(ic)}<d
 const lista = (arr, vuotoHtml, conMotivo = false) => (arr.length ? `<ul class="lista">${arr.map((m, i) => riga(m, i, conMotivo)).join('')}</ul>` : vuotoHtml);
 
 function disegna() {
+  // Se si sta scrivendo in un campo (firma, ricerca, persone), dopo il ridisegno il testo e il cursore restano.
+  const f = document.activeElement, campo = f?.id && /^(INPUT|TEXTAREA)$/.test(f.tagName) && !['file', 'checkbox'].includes(f.type) ? f : null;
+  const scritto = campo && { id: campo.id, v: campo.value, a: campo.selectionStart, b: campo.selectionEnd };
+  ridisegna();
+  const n = scritto && $(scritto.id);
+  if (n && n !== campo) { n.value = scritto.v; n.focus({ preventScroll: true }); try { n.setSelectionRange(scritto.a, scritto.b); } catch { /* campo senza cursore */ } }
+}
+function ridisegna() {
   const r = riassunto(messaggi, leggi('persone', []));
   messaggi = r.ordinati;
   disegnaOggi(r);
@@ -407,7 +427,7 @@ function disegna() {
 }
 
 function conteggi(r = riassunto(messaggi, leggi('persone', []))) {
-  const valori = { oggi: new Set([...r.daRispondere, ...r.scadonoOggi].map((m) => m.id)).size, posta: r.nonLette, dafare: leggi('attivita', []).filter((a) => !a.fatto).length };
+  const valori = { oggi: new Set([...r.daRispondere, ...r.scadonoOggi, ...fuoriPosto].map((m) => m.id)).size, posta: r.nonLette, dafare: leggi('attivita', []).filter((a) => !a.fatto).length };
   for (const [k, v] of Object.entries(valori)) {
     const el = document.querySelector(`[data-conteggio="${k}"]`);
     const nuovo = v ? String(v) : '';
@@ -423,6 +443,7 @@ const mioNome = () => leggi('firma', '').trim() || partiNome().map((x) => (x.len
 function frasePilu(r, nuove) {
   const h = new Date().getHours();
   const ciao = `${h < 12 ? 'Buongiorno' : h < 18 ? 'Buon pomeriggio' : 'Buonasera'}${primoNome() ? ', ' + primoNome() : ''}.`;
+  if (fuoriPosto.length) return `${ciao} ${fuoriPosto.length === 1 ? 'Una mail che ti serve è finita fuori posto' : `${fuoriPosto.length} mail che ti servono sono finite fuori posto`}: ${fuoriPosto.length === 1 ? "te l'ho messa" : 'te le ho messe'} qui sotto`;
   if (!messaggi.length) return `${ciao} Questa settimana non è arrivato niente. Tutto tranquillo`;
   if (r.scadonoOggi.length) return r.scadonoOggi.length === 1 ? `${ciao} Oggi scade una cosa: te l'ho messa qui sotto` : `${ciao} Oggi scadono ${r.scadonoOggi.length} cose: te le ho messe qui sotto`;
   if (r.daRispondere.length) return `${ciao} ${r.daRispondere.length === 1 ? 'Una persona aspetta' : r.daRispondere.length + ' persone aspettano'} una tua risposta`;
@@ -437,6 +458,7 @@ function disegnaOggi(r) {
   $('oggi').innerHTML = `
     ${piccio('saluta', frasePilu(r, nuove.length))}
     <header class="testata"><h1>${esc(oggi.charAt(0).toUpperCase() + oggi.slice(1))}</h1><p class="sec">${esc(attivo)}${leggi('auto', false) ? ' · <span class="stato-auto">Risposta automatica attiva</span>' : ''}</p></header>
+    ${sezioneFuoriPosto()}
     <div class="numeri">
       <button class="numero giallo" style="--i:0" data-vai="posta"><b data-conta="${nuove.length}">0</b><span>Nuove</span><small>${daLeggere ? `${daLeggere} da leggere` : 'nelle ultime 24 ore'}</small></button>
       <button class="numero rosa" style="--i:1" data-scorri="sez-risposta"><b data-conta="${r.daRispondere.length}">0</b><span>Aspettano te</span><small>una tua risposta</small></button>
@@ -466,13 +488,14 @@ function disegnaPosta(r = riassunto(messaggi, leggi('persone', []))) {
 async function cerca(q) {
   q = q.trim();
   if (!q) { ricerca = null; return transizione(() => disegnaPosta()); }
-  const b = $('formCerca').querySelector('button');
+  const b = $('formCerca').querySelector('button'), per = attivo;
   b.disabled = true; b.textContent = 'Cerco…';
   try {
     const parole = q.toLowerCase().split(/\s+/);
     const risultati = DEMO
       ? messaggi.filter((m) => parole.every((p) => `${m.from} ${m.subject} ${m.snippet}`.toLowerCase().includes(p)))
       : await leggiMail(q, 25);
+    if (attivo !== per) return;
     ricerca = { q, risultati };
     transizione(() => disegnaPosta());
   } catch (e) {
@@ -533,7 +556,9 @@ async function apriMail(id, da) {
   document.querySelectorAll('.mail').forEach((li) => li.classList.toggle('scelta', li.dataset.apri === id));
   const quando = new Date(m.date).toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
   const copia = altriDestinatari(m, attivo);
+  const fuori = fuoriPosto.find((x) => x.id === id);
   $('lettoreContenuto').innerHTML = `
+    ${fuori ? `<div class="fuori-mail lettore-fuori"><p class="fuori-titolo">${icona('avviso')}${fuori.dove === 'spam' ? 'È nello spam, ma ti serve' : 'Non è in Posta in arrivo, ma ti serve'}</p><p class="fuori-perche">${esc(fuori.perche.charAt(0).toUpperCase() + fuori.perche.slice(1))}</p><div class="fuori-azioni"><button class="primario" data-rimetti="${esc(id)}">Rimettila in Posta</button></div></div>` : ''}
     ${motivi(m)}
     <h2 class="lettore-oggetto">${esc(m.subject || '(senza oggetto)')}</h2>
     <div class="mittente">${faccia(nome(m), true)}<div><b>${esc(nome(m))}</b><span class="meta">${esc(m.fromEmail)} · ${esc(quando)}</span>${copia.length ? `<span class="meta">In copia anche: ${esc(copia.join(', '))}</span>` : ''}</div></div>
@@ -584,13 +609,18 @@ function archivia(id) {
   if (!m) return;
   chiudiLettore();
   const via = (l) => l.filter((x) => x.id !== id);
+  const inPosta = messaggi.some((x) => x.id === id), cercata = ricerca?.risultati.some((x) => x.id === id) ? ricerca : null;
+  const rimetti = () => {
+    if (inPosta && !trova(id)) messaggi.push(m);
+    if (cercata && cercata === ricerca && !ricerca.risultati.some((x) => x.id === id)) ricerca.risultati.push(m);
+    disegna();
+  };
   messaggi = via(messaggi);
   if (ricerca) ricerca.risultati = via(ricerca.risultati);
-  transizione(disegna);
-  modifica(id, { removeLabelIds: ['INBOX'] }).catch(() => avviso('Archiviazione non riuscita su Gmail'));
+  disegna();
+  modifica(id, { removeLabelIds: ['INBOX'] }).catch(() => { rimetti(); avviso('Archiviazione non riuscita su Gmail: la mail è tornata al suo posto'); });
   avviso('Mail archiviata', { etichetta: 'Annulla', fn: () => {
-    messaggi.push(m);
-    transizione(disegna);
+    rimetti();
     modifica(id, { addLabelIds: ['INBOX'] }).catch(() => {});
   } });
 }
@@ -715,6 +745,79 @@ function eliminaAttivita(id, bottone) {
   const togli = () => { salva('attivita', leggi('attivita', []).filter((a) => a.id !== id)); disegnaAttivita(); conteggi(); };
   if (ridotto()) return togli();
   riga.animate([{ opacity: 1, transform: 'none', height: riga.offsetHeight + 'px' }, { opacity: 0, transform: 'translateX(40px)', height: '0px', paddingTop: 0, paddingBottom: 0 }], { duration: 320, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }).onfinish = togli;
+}
+
+// ---------- Mail finite nello spam o fuori da Posta in arrivo, ma che servono ----------
+async function cercaFuoriPosto() {
+  const per = attivo;
+  if (!per || (!DEMO && !tokenAttivo())) return;
+  try {
+    let candidate, inviate = [];
+    if (DEMO) candidate = demoFuori();
+    else {
+      const spam = (await leggiMail('in:spam newer_than:14d', 15)).map((m) => ({ ...m, dove: 'spam' }));
+      const altrove = (await leggiMail('-in:inbox -in:spam -in:trash -in:sent -in:drafts -in:chats is:unread newer_than:14d', 15)).map((m) => ({ ...m, dove: 'altrove' }));
+      candidate = [...spam, ...altrove];
+      // a chi scrivi tu: serve a riconoscere le persone vere, si chiede solo se c'è qualcosa da controllare
+      if (candidate.length) inviate = await leggiMail('in:sent newer_than:90d', 25);
+    }
+    if (attivo !== per) return;
+    const indirizzi = (t) => (t.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g) || []).map((x) => x.toLowerCase());
+    const noti = [...new Set([
+      ...messaggi.filter((m) => !isNewsletter(m)).map((m) => m.fromEmail),
+      ...inviate.flatMap((m) => indirizzi(`${m.to} ${m.cc}`)),
+    ])].filter((x) => x !== attivo.toLowerCase());
+    const ignorate = new Set(leggi('fuoriIgnorate', []));
+    fuoriPosto = candidate
+      .filter((m) => !ignorate.has(m.id))
+      .map((m) => ({ ...m, conto: per, perche: serveFuoriPosto(m, { noti, importanti: leggi('persone', []) }) }))
+      .filter((m) => m.perche)
+      .sort((a, b) => b.date - a.date);
+    disegna();
+    const avvisate = new Set(leggi('fuoriAvvisate', []));
+    const nuove = fuoriPosto.filter((m) => !avvisate.has(m.id));
+    if (!nuove.length) return;
+    salva('fuoriAvvisate', [...avvisate, ...nuove.map((m) => m.id)].slice(-200));
+    const m = nuove[0];
+    const testo = nuove.length > 1 ? `${nuove.length} mail che ti servono sono finite fuori posto: guarda in Oggi`
+      : m.dove === 'spam' ? `La mail di ${nome(m)} è finita nello spam: ti serve` : `La mail di ${nome(m)} non è arrivata in Posta in arrivo: ti serve`;
+    notifica(testo, `"${m.subject}" ${m.perche}.`, 'fuori-' + m.id);
+  } catch { /* si riprova al prossimo aggiornamento */ }
+}
+
+function sezioneFuoriPosto() {
+  if (!fuoriPosto.length) return '';
+  return `<section class="fuori" aria-label="Mail finite fuori posto">${fuoriPosto.map((m) => `
+    <div class="fuori-mail">
+      <p class="fuori-titolo">${icona('avviso')}${m.dove === 'spam' ? 'Questa mail è finita nello spam: ti serve' : 'Questa mail non è arrivata in Posta in arrivo: ti serve'}</p>
+      ${lista([m], '')}
+      <p class="fuori-perche">Perché ti serve: ${esc(m.perche)}</p>
+      <div class="fuori-azioni"><button class="primario" data-rimetti="${esc(m.id)}">Rimettila in Posta</button><button class="link" data-ignora-fuori="${esc(m.id)}">Non mi serve</button></div>
+    </div>`).join('')}</section>`;
+}
+
+function rimettiInPosta(id) {
+  const m = fuoriPosto.find((x) => x.id === id);
+  if (!m) return;
+  chiudiLettore();
+  fuoriPosto = fuoriPosto.filter((x) => x.id !== id);
+  const { dove, perche, conto, ...mail } = m;
+  mail.labels = [...new Set([...mail.labels.filter((x) => x !== 'SPAM'), 'INBOX'])];
+  messaggi.push(mail);
+  disegna();
+  avviso(dove === 'spam' ? 'Rimessa in Posta in arrivo: Gmail imparerà che non è spam' : 'Rimessa in Posta in arrivo');
+  modifica(id, { addLabelIds: ['INBOX'], removeLabelIds: dove === 'spam' ? ['SPAM'] : [] }).catch(() => {
+    messaggi = messaggi.filter((x) => x.id !== id);
+    fuoriPosto.push(m);
+    disegna();
+    avviso('Non sono riuscito a spostarla su Gmail: riprova');
+  });
+}
+function ignoraFuoriPosto(id) {
+  fuoriPosto = fuoriPosto.filter((x) => x.id !== id);
+  salva('fuoriIgnorate', [...leggi('fuoriIgnorate', []), id].slice(-200));
+  disegna();
+  avviso('Va bene, la lascio dov\'è');
 }
 
 // ---------- Firma ricca: quella di Gmail e un'immagine (logo) ----------
@@ -851,7 +954,9 @@ async function controllaNuove() {
   }
   try {
     if (DEMO) demoArrivata = true;
-    messaggi = await caricaMail();
+    const per = attivo, nuovi = await caricaMail();
+    if (attivo !== per) return;
+    messaggi = nuovi;
     disegna();
     await preparaBozze(messaggi);
   } catch { /* riprova al prossimo giro */ }
@@ -859,12 +964,14 @@ async function controllaNuove() {
 
 // Per ogni mail mai vista che aspetta una risposta: bozza in Gmail e notifica.
 async function preparaBozze(lista) {
-  const viste = new Set(leggi('viste', []));
+  const per = attivo, viste = new Set(leggi('viste', []));
   const nuove = lista.filter((m) => !viste.has(m.id));
-  salva('viste', [...viste, ...nuove.map((m) => m.id)].slice(-500));
+  const fatte = nuove.filter((m) => !aspettaRisposta(m)).map((m) => m.id);
   for (const m of nuove.filter(aspettaRisposta)) {
-    try { await preparaBozza(m); } catch { avviso(`Non sono riuscito a preparare la bozza per ${nome(m)}`); }
+    if (attivo !== per) return; // cambio account: le bozze di questo si fanno al suo prossimo giro
+    try { await preparaBozza(m); fatte.push(m.id); } catch { avviso(`Non sono riuscito a preparare la bozza per ${nome(m)}: riprovo tra poco`); }
   }
+  if (attivo === per) salva('viste', [...new Set([...leggi('viste', []), ...fatte])].slice(-500));
 }
 
 async function preparaBozza(m) {
@@ -1008,6 +1115,18 @@ async function chiediPermesso(tipo) {
 
 // ---------- Risposte ----------
 let inRisposta = null, copiaPossibile = [];
+// returnValue resta quello della volta prima: senza azzerarlo, chiudere con Indietro dopo un invio inviava di nuovo.
+function mostraBozza() { $('finestraBozza').returnValue = ''; $('finestraBozza').showModal(); }
+// Risposta rimasta in sospeso perché l'accesso era scaduto: si riapre appena si rientra.
+let inSospeso = null;
+function riapriSospeso() {
+  const s = inSospeso; inSospeso = null;
+  if (!s || s.conto !== attivo || !trova(s.id)) return;
+  apriBozza(s.id, -1);
+  $('bozzaTesto').value = s.testo;
+  if (!$('bozzaCopia').hidden) $('bozzaTutti').checked = s.tutti;
+  avviso('Sei di nuovo dentro: controlla e premi Invia');
+}
 function apriBozza(id, k) {
   inRisposta = trova(id);
   if (!inRisposta) return;
@@ -1024,7 +1143,7 @@ function apriBozza(id, k) {
   const opz = { tono, mioNome: mioNome() };
   $('bozzaNota').textContent = leggi('firma', '') ? 'Controlla il testo: puoi cambiarlo come vuoi prima di inviare.' : 'Controlla il testo prima di inviare. La firma la puoi cambiare in Impostazioni.';
   $('bozzaTesto').value = k === -2 ? leggi('bozze', {})[m.id]?.testo || '' : k >= 0 ? suggerimenti(m, opz)[k]?.testo || '' : componi(m, '', opz);
-  $('finestraBozza').showModal();
+  mostraBozza();
   const t = $('bozzaTesto');
   if (k < 0) { const pos = t.value.indexOf('\n\n') + 2; t.setSelectionRange(pos, pos); }
   t.focus();
@@ -1034,6 +1153,9 @@ $('finestraBozza').onclose = async () => {
   if ($('finestraBozza').returnValue !== 'invia' || !inRisposta) return;
   const m = inRisposta, testo = $('bozzaTesto').value;
   const cc = $('bozzaTutti').checked ? copiaPossibile : [];
+  const sospendi = () => { inSospeso = { id: m.id, testo, tutti: $('bozzaTutti').checked, conto: attivo }; chiediAccesso(attivo); };
+  // Accesso già scaduto: prima si rientra (nello stesso tocco di Invia), poi la risposta si riapre con il testo.
+  if (!DEMO && !tokenAttivo()) { avviso('L\'accesso a Google è scaduto: rientra, poi premi di nuovo Invia'); return sospendi(); }
   const b = $('bozzaInvia').getBoundingClientRect();
   if (DEMO) { togliBozza(m.id); cuori(b.left + b.width / 2, b.top); return avviso(`Prova: la risposta non è partita davvero${cc.length ? ` (in copia: ${cc.length})` : ''}`); }
   try {
@@ -1045,9 +1167,10 @@ $('finestraBozza').onclose = async () => {
     cuori(innerWidth / 2, innerHeight / 2);
     avviso(`Risposta inviata a ${nome(m)}${cc.length ? ` e a ${cc.length} in copia` : ''}`);
   } catch (e) {
-    avviso(e.message === 'scaduto' ? 'Accesso scaduto: la risposta non è partita. Tocca il tuo account e riprova' : 'Invio non riuscito, riprova');
+    if (e.message === 'scaduto') { avviso('L\'accesso a Google è scaduto: la risposta non è partita. Rientra e premi di nuovo Invia'); return sospendi(); }
+    avviso('Invio non riuscito, riprova');
     $('bozzaTesto').value = testo;
-    $('finestraBozza').showModal();
+    mostraBozza();
   }
 };
 
@@ -1085,6 +1208,8 @@ document.addEventListener('click', (e) => {
   else if (d.conto) vaiA(d.conto);
   else if (d.aggiungi) accediNuovo();
   else if (d.firmaGmail) prendiFirmaGmail();
+  else if (d.rimetti) rimettiInPosta(d.rimetti);
+  else if (d.ignoraFuori) ignoraFuoriPosto(d.ignoraFuori);
   else if (d.togliFirmaGmail) { localStorage.removeItem(chiave('firmaGmail')); disegnaImpostazioni(); avviso('Firma di Gmail tolta: resta quella semplice'); }
   else if (d.togliFirmaImg) { localStorage.removeItem(chiave('firmaImg')); disegnaImpostazioni(); avviso('Immagine tolta dalla firma'); }
   else if (d.scollega) scollega(d.scollega);
@@ -1148,6 +1273,21 @@ function entraDemo(email) {
 }
 
 let demoArrivata = false;
+function demoFuori() {
+  const h = (ore) => Date.now() - ore * 36e5;
+  const m = (id, from, subject, corpo, labels, ore, dove) => ({
+    id: attivo + id, threadId: id, from, fromEmail: from.match(/<(.+)>/)[1], replyTo: from, to: attivo, cc: '', subject,
+    snippet: corpo.replace(/\s+/g, ' ').slice(0, 140), corpo, labels, date: h(ore), unsubscribe: false, messageId: '', lastFromMe: false, dove,
+  });
+  return attivo.includes('lavoro') ? [
+    m('s1', 'Giulia Ferri <g.ferri@clienteferri.it>', 'Planimetria ufficio via Roma', 'Buongiorno,\n\nin allegato la planimetria dell\'ufficio per il preventivo.\n\nCordiali saluti\nGiulia Ferri', ['SPAM', 'UNREAD'], 6, 'spam'),
+    m('s2', 'Premi Facili <vinci@premi-esempio.biz>', 'Fattura in scadenza: paga subito', 'Hai una fattura in scadenza oggi, clicca qui per pagare.', ['SPAM', 'UNREAD'], 3, 'spam'),
+    m('s3', 'Studio Galli <segreteria@studiogalli-esempio.it>', 'Contratto firmato', 'Buongiorno,\n\nle inviamo il contratto di manutenzione firmato.\n\nSegreteria Studio Galli', ['UNREAD', 'Label_1'], 30, 'altrove'),
+  ] : [
+    m('s4', 'Laura Bianchi <laura.bianchi@gmail.example>', 'Foto della cena', 'Ciao! Ecco le foto di sabato, mi fai sapere quali ti piacciono?', ['SPAM', 'UNREAD'], 9, 'spam'),
+  ];
+}
+
 function demo() {
   const h = (ore) => Date.now() - ore * 36e5;
   const m = (id, from, subject, corpo, labels, ore, extra = {}) => ({

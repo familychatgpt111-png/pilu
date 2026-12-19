@@ -213,3 +213,18 @@ export function corpoMime(testo, { firma = '', firmaHtml = '', immagine = null }
     `Content-Type: ${immagine.tipo}; name="firma.${est}"`, 'Content-Transfer-Encoding: base64', 'Content-ID: <firma-pilu>',
     `Content-Disposition: inline; filename="firma.${est}"`, '', righe76(immagine.dati), `--rel-${id}--`];
 }
+
+// ---------- Mail finite fuori posto (spam, o archiviate da un filtro senza passare da Posta in arrivo) ----------
+// Torna il motivo per cui serve, o null. noti = indirizzi di chi ti scrive o a cui scrivi.
+// Nello spam basta il contenuto? No: phishing e truffe imitano fatture e scadenze, quindi lì conta solo un mittente conosciuto.
+export function serveFuoriPosto(m, { noti = [], importanti = [], oggi = new Date() } = {}) {
+  const email = (m.fromEmail || '').toLowerCase(), dominio = email.split('@')[1] || '';
+  const chi = `${m.from} ${email}`.toLowerCase();
+  if (importanti.some((p) => p && chi.includes(p.toLowerCase()))) return 'è di una persona importante per te';
+  if (noti.includes(email)) return 'è di una persona con cui ti scrivi';
+  if (dominio && !PERSONALI.test(email) && noti.some((n) => n.endsWith('@' + dominio))) return `viene da ${dominio}, con cui ti scrivi`;
+  if (m.labels.includes('SPAM') || isNewsletter(m) || automatica(m)) return null;
+  if (aspettaRisposta(m)) return 'aspetta una tua risposta';
+  if (trovaScadenza(m, oggi)) return 'ha una scadenza';
+  return null;
+}

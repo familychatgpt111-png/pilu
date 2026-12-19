@@ -88,3 +88,19 @@ test('firma: semplice, con firma di Gmail, con immagine', async () => {
   assert.match(corpoMime('Ciao, ok.', { firma: 'Marco Rossi', firmaHtml: '<b>x</b>' })[0], /text\/plain/);
   assert.equal(dec(corpoMime('Ciao, ok.')), 'Ciao, ok.');
 });
+
+test('mail fuori posto: solo quelle che servono', async () => {
+  const { serveFuoriPosto } = await import('./rules.js');
+  const noti = ['g.ferri@clienteferri.it', 'luca@azienda-x.it'];
+  const spam = (o) => mail({ labels: ['SPAM'], ...o });
+  assert.match(serveFuoriPosto(spam({ fromEmail: 'g.ferri@clienteferri.it' }), { noti }), /con cui ti scrivi/);
+  assert.match(serveFuoriPosto(spam({ fromEmail: 'anna@azienda-x.it' }), { noti }), /azienda-x\.it/);
+  // nello spam una "fattura in scadenza" di uno sconosciuto resta lì
+  assert.equal(serveFuoriPosto(spam({ fromEmail: 'x@truffa.biz', subject: 'Fattura in scadenza entro oggi' }), { noti }), null);
+  // un dominio di posta personale non basta
+  assert.equal(serveFuoriPosto(spam({ fromEmail: 'chiunque@gmail.com' }), { noti: ['amico@gmail.com'] }), null);
+  // fuori da Posta in arrivo, non spam: conta anche il contenuto
+  assert.match(serveFuoriPosto(mail({ fromEmail: 'nuovo@studio.it', snippet: 'Mi può confermare entro venerdì?' }), { oggi }), /risposta|scadenza/);
+  assert.equal(serveFuoriPosto(mail({ fromEmail: 'news@shop.it', unsubscribe: true, snippet: 'Solo oggi' }), { oggi }), null);
+  assert.match(serveFuoriPosto(spam({ from: 'Capo <capo@ditta.it>', fromEmail: 'capo@ditta.it' }), { importanti: ['capo@ditta.it'] }), /importante/);
+});
