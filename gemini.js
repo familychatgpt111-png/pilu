@@ -62,8 +62,11 @@ export function leggiRisposta(json) {
 }
 
 // errore.message: 'chiave' (chiave sbagliata), 'limite' (finito il gratis di oggi), altrimenti generico.
+// chiave: la chiave di Gemini, oppure { guardiano, token, tipo } per passare dal guardiano (Apps Script) che la tiene nascosta.
 async function chiama(chiave, percorso, opzioni = {}) {
-  const r = await fetch(GEMINI + percorso, { ...opzioni, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chiave } });
+  const r = typeof chiave === 'string'
+    ? await fetch(GEMINI + percorso, { ...opzioni, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chiave } })
+    : await viaGuardiano(chiave, percorso, opzioni);
   if (r.status === 401 || r.status === 403 || (r.status === 400 && /API_KEY|api key/i.test(await r.clone().text()))) throw new Error('chiave');
   if (r.status === 429) throw new Error('limite');
   if (!r.ok) throw new Error(`errore ${r.status}`);
@@ -76,6 +79,14 @@ export async function modelloPer(chiave) {
   return m;
 }
 // Prova i modelli in ordine: se uno è sovraccarico (503) o lento, passa al successivo.
+// Il guardiano risponde sempre 200 con { stato, testo }: lo trasformo nella risposta che darebbe Gemini.
+// text/plain e niente intestazioni: così il browser non chiede permessi in più (CORS) ad Apps Script.
+async function viaGuardiano({ guardiano, token, tipo }, percorso, { body, signal } = {}) {
+  const r = await fetch(guardiano, { method: 'POST', body: JSON.stringify({ token, tipo, percorso, corpo: body }), signal });
+  if (!r.ok) return r;
+  const { stato, testo } = await r.json();
+  return new Response(testo, { status: stato === 401 ? 403 : stato });
+}
 const esauriti = new Map(); // modello -> fino a quando non riprovarlo
 export async function riassumi(chiave, modelli, m, testo, opz) {
   const corpo = JSON.stringify({

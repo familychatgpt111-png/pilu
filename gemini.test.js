@@ -45,3 +45,19 @@ test('Gemini: se un modello ha finito le richieste gratis passa al successivo', 
     assert.deepEqual(chiamati, ['primo', 'secondo', 'secondo']); // il modello esaurito non si riprova subito
   } finally { globalThis.fetch = vero; }
 });
+
+test('Gemini: passa dal guardiano senza mostrare la chiave', async () => {
+  const { riassumi } = await import('./gemini.js');
+  const vero = globalThis.fetch; let inviato;
+  const ok = JSON.stringify({ riassunto: 'r', vogliono: [], fare: 'Rispondere', daFare: true, urgente: false, risposta: '' });
+  globalThis.fetch = async (u, o) => { inviato = { u, o, d: JSON.parse(o.body) };
+    return new Response(JSON.stringify({ stato: 200, testo: JSON.stringify({ candidates: [{ content: { parts: [{ text: ok }] } }] }) })); };
+  try {
+    const r = await riassumi({ guardiano: 'https://script.google.com/macros/s/X/exec', token: 'tok', tipo: 'google' }, 'gemini-9-flash-lite', { from: 'A <a@b.it>', subject: 'x' }, 't');
+    assert.equal(r.fare, 'Rispondere');
+    assert.equal(inviato.u, 'https://script.google.com/macros/s/X/exec');
+    assert.equal(inviato.o.headers, undefined); // niente intestazioni: nessun controllo CORS in più
+    assert.equal(inviato.d.percorso, '/models/gemini-9-flash-lite:generateContent');
+    assert.equal(inviato.d.token, 'tok');
+  } finally { globalThis.fetch = vero; }
+});

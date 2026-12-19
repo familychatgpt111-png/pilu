@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_KEY } from './config.js?v=37';
-import * as ms from './outlook.js?v=37';
-import * as ai from './gemini.js?v=37';
-import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=37';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=38';
+import * as ms from './outlook.js?v=38';
+import * as ai from './gemini.js?v=38';
+import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=38';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -51,16 +51,18 @@ const tokenAttivo = () => tokenDi(attivo);
 const èMs = (chi = attivo) => localStorage.getItem(`posta:${chi}:tipo`) === 'outlook';
 const nomePosta = (chi = attivo) => (èMs(chi) ? 'Outlook' : 'Gmail');
 const nomeServizio = (chi = attivo) => (èMs(chi) ? 'Microsoft' : 'Google');
-// Riassunti intelligenti: Gemini con la chiave gratuita di Pilù (config.js). Vuota = solo il riassunto semplice.
+// Riassunti intelligenti: Gemini attraverso il guardiano di Pilù (config.js), che tiene nascosta la chiave. Vuoto = riassunto semplice.
 let pausaAI = 0; // dopo un errore (limite gratis finito, chiave sbagliata) per un po' non si riprova
 async function aiPronta() {
-  if (!AI_KEY || Date.now() < pausaAI || !navigator.onLine) return null;
+  if (!AI_GUARDIANO || Date.now() < pausaAI || !navigator.onLine) return null;
+  const chiave = { guardiano: AI_GUARDIANO, token: DEMO ? '' : tokenAttivo(), tipo: DEMO ? 'demo' : èMs() ? 'ms' : 'google' };
+  if (!DEMO && !chiave.token) return null; // accesso scaduto: il guardiano non mi farebbe passare
   let modello = localStorage.getItem('pilu:modelli');
   if (!modello) {
-    try { modello = await ai.modelloPer(AI_KEY); localStorage.setItem('pilu:modelli', modello); }
+    try { modello = await ai.modelloPer(chiave); localStorage.setItem('pilu:modelli', modello); }
     catch { pausaAI = Date.now() + 30 * 6e4; return null; }
   }
-  return { chiave: AI_KEY, modello };
+  return { chiave, modello };
 }
 const trova = (id) => messaggi.find((x) => x.id === id) || ricerca?.risultati.find((x) => x.id === id) || fuoriPosto.find((x) => x.id === id) || attese.find((x) => x.id === id);
 
@@ -900,7 +902,7 @@ async function apriRiassunto() {
   for (const { m } of daFareOggi().slice(0, 6)) {
     if (!$('finestraRiassunto').open) return;
     if (!DEMO && tokenAttivo() && !corpi.has(m.id)) { try { await corpoMail(m); } catch { return; } disegnaRiassunto(); }
-    if (AI_KEY && !aiDi(m.id)) { await chiediAI(m, corpi.get(m.id) || m.corpo || m.snippet); if ($('finestraRiassunto').open) disegnaRiassunto(); }
+    if (AI_GUARDIANO && !aiDi(m.id)) { await chiediAI(m, corpi.get(m.id) || m.corpo || m.snippet); if ($('finestraRiassunto').open) disegnaRiassunto(); }
   }
 }
 
@@ -909,7 +911,7 @@ const riassuntiAI = new Map();
 const aiInCorso = new Set();
 const aiDi = (id) => riassuntiAI.get(id) || leggi('ai', {})[id] || null;
 async function chiediAI(m, testo) {
-  if (!AI_KEY || aiDi(m.id) || aiInCorso.has(m.id) || isNewsletter(m)) return;
+  if (!AI_GUARDIANO || aiDi(m.id) || aiInCorso.has(m.id) || isNewsletter(m)) return;
   const per = attivo;
   aiInCorso.add(m.id);
   try {

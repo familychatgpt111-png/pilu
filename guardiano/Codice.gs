@@ -1,0 +1,72 @@
+// Guardiano dei riassunti di Pilù (Google Apps Script, app web).
+// Tiene nascosta la chiave di Gemini e risponde solo a chi è entrato in Pilù con Gmail o Outlook.
+// La chiave sta nelle Proprietà dello script (Impostazioni progetto > Proprietà script > GEMINI_KEY), non nel codice.
+var GOOGLE_CLIENT_ID = '437706403943-dhap195ml1rq2krors1jaamg89fcumsc.apps.googleusercontent.com';
+var GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
+var AL_GIORNO = 300;   // richieste al giorno per persona
+var DEMO_AL_GIORNO = 60; // richieste al giorno in tutto per la prova senza account
+
+function doPost(e) {
+  try {
+    var d = JSON.parse(e.postData.contents);
+    var percorso = String(d.percorso || '');
+    // solo l'elenco dei modelli e i riassunti: nient'altro passa
+    if (percorso !== '/models?pageSize=200' && !/^\/models\/gemini-[\w.-]+:generateContent$/.test(percorso)) return risposta(400, 'percorso');
+    var chi = verifica(d.tipo, String(d.token || ''));
+    if (!chi) return risposta(401, 'accesso');
+    if (!conta(chi, d.tipo === 'demo' ? DEMO_AL_GIORNO : AL_GIORNO)) return risposta(429, 'limite di oggi');
+    var r = UrlFetchApp.fetch(GEMINI + percorso, {
+      method: d.corpo ? 'post' : 'get',
+      contentType: 'application/json',
+      headers: { 'x-goog-api-key': PropertiesService.getScriptProperties().getProperty('GEMINI_KEY') },
+      payload: d.corpo || undefined,
+      muteHttpExceptions: true,
+    });
+    return risposta(r.getResponseCode(), r.getContentText());
+  } catch (err) {
+    return risposta(500, String(err));
+  }
+}
+
+// Chi chiede: l'indirizzo di chi è entrato in Pilù (il controllo resta valido 10 minuti), 'demo' per la prova.
+function verifica(tipo, token) {
+  if (tipo === 'demo') return 'demo';
+  if (!token || token.length > 4000) return null;
+  var cache = CacheService.getScriptCache();
+  var chiave = 'v' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token));
+  var noto = cache.get(chiave);
+  if (noto) return noto;
+  var chi = null;
+  if (tipo === 'google') {
+    var g = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(token), { muteHttpExceptions: true });
+    if (g.getResponseCode() === 200) {
+      var info = JSON.parse(g.getContentText());
+      if (info.aud === GOOGLE_CLIENT_ID || info.azp === GOOGLE_CLIENT_ID) chi = info.email || info.sub;
+    }
+  } else if (tipo === 'ms') {
+    var m = UrlFetchApp.fetch('https://graph.microsoft.com/v1.0/me?$select=id', { headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
+    if (m.getResponseCode() === 200) chi = 'ms:' + JSON.parse(m.getContentText()).id;
+  }
+  if (chi) cache.put(chiave, chi, 600);
+  return chi;
+}
+
+function conta(chi, massimo) {
+  var cache = CacheService.getScriptCache();
+  var k = 'n' + Utilities.base64EncodeWebSafe(chi).slice(0, 200) + new Date().toISOString().slice(0, 10);
+  var n = Number(cache.get(k) || 0) + 1;
+  if (n > massimo) return false;
+  cache.put(k, String(n), 21600);
+  return true;
+}
+
+function risposta(stato, testo) {
+  return ContentService.createTextOutput(JSON.stringify({ stato: stato, testo: testo })).setMimeType(ContentService.MimeType.JSON);
+}
+
+// Da lanciare una volta dall'editor: chiede i permessi e controlla che la chiave ci sia.
+function prova() {
+  var k = PropertiesService.getScriptProperties().getProperty('GEMINI_KEY');
+  var r = UrlFetchApp.fetch(GEMINI + '/models?pageSize=1', { headers: { 'x-goog-api-key': k }, muteHttpExceptions: true });
+  Logger.log('Gemini risponde: ' + r.getResponseCode());
+}
