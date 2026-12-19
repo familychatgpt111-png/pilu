@@ -1,0 +1,21 @@
+// Tiene in cache solo i file dell'app; le mail non vengono mai salvate.
+const CACHE = 'posta-v11';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'rules.js', 'config.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon.svg', 'piccio.svg', 'privacy.html'];
+self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))));
+self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((n) => n !== CACHE).map((n) => caches.delete(n))))));
+self.addEventListener('fetch', (e) => {
+  if (new URL(e.request.url).origin !== location.origin) return;
+  e.respondWith(fetch(e.request).then((r) => { const copia = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copia)); return r; }).catch(() => caches.match(e.request)));
+});
+
+// Tocco su una notifica: porta in primo piano Pilù e apre la mail.
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const id = e.notification.data?.id;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((lista) => {
+    const c = lista[0];
+    if (!c) return self.clients.openWindow('./');
+    c.postMessage({ apri: id });
+    return c.focus();
+  }));
+});

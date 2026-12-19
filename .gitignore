@@ -1,0 +1,5 @@
+.codegraph/
+graphify-out/
+.DS_Store
+logo/*
+!logo/piccio-gen.py

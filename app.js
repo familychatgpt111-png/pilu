@@ -1,0 +1,973 @@
+import { GOOGLE_CLIENT_ID } from './config.js';
+import { riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta } from './rules.js';
+
+// Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
+// I token restano in memoria, mai salvati. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
+const SCOPE = 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.send';
+const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
+const DEMO = new URLSearchParams(location.search).has('demo');
+
+const conti = new Map(); // email -> { token, scade }
+let attivo = '';
+let messaggi = [];
+let scheda = 'oggi';
+let aperta = null;
+let tonoScelto = null;
+let ricerca = null; // { q, risultati }
+const corpi = new Map();
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ridotto = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const largo = () => matchMedia('(min-width: 1024px)').matches;
+const COLORI = ['#5b6ee8', '#ff6b8b', '#22b07d', '#ff9f43', '#a78bfa', '#38bdf8', '#f472b6', '#14b8a6'];
+const coloreDi = (s) => COLORI[[...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORI.length];
+
+// Dati salvati su questo dispositivo, separati per account.
+const chiave = (k) => `posta:${attivo}:${k}`;
+const leggi = (k, def) => { try { return JSON.parse(localStorage.getItem(chiave(k))) ?? def; } catch { return def; } };
+const salva = (k, v) => localStorage.setItem(chiave(k), JSON.stringify(v));
+const elencoConti = () => { try { return JSON.parse(localStorage.getItem('posta:conti')) || []; } catch { return []; } };
+const salvaConti = (l) => localStorage.setItem('posta:conti', JSON.stringify([...new Set(l)]));
+const tokenAttivo = () => { const c = conti.get(attivo); return c && c.scade > Date.now() ? c.token : null; };
+const trova = (id) => messaggi.find((x) => x.id === id) || ricerca?.risultati.find((x) => x.id === id);
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js');
+  // Tocco su una notifica: apre la mail giusta.
+  navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.apri && trova(e.data.apri)) { mostraScheda('posta'); apriMail(e.data.apri); } });
+}
+
+// ---------- Icone (stile lucide) ----------
+const P = {
+  oggi: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  posta: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  importanti: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+  dafare: '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+  impostazioni: '<path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+  persone: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  aggiorna: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  chiudi: '<path d="M18 6 6 18M6 6l12 12"/>',
+  invia: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+  piu: '<path d="M5 12h14M12 5v14"/>',
+  esci: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
+  cestino: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+  attivita: '<path d="M11 12H3M16 6H3M16 18H3M18 9v6M21 12h-6"/>',
+  esterno: '<path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  matita: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  sole: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/>',
+  archivia: '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+  cerca: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  lucchetto: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  luna: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  campanella: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  scarica: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+  spunta: '<path d="M20 6 9 17l-5-5"/>',
+};
+const icona = (n) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n] || ''}</svg>`;
+document.querySelectorAll('[data-icona]').forEach((el) => el.insertAdjacentHTML('afterbegin', icona(el.dataset.icona)));
+document.querySelectorAll('.punti li').forEach((li, i) => li.style.setProperty('--i', i));
+
+// ---------- Pilù, la mascotte ----------
+let svgBase = '', copie = 0;
+// Ogni copia ha id propri: se una copia è nascosta, Chrome non disegna i colori che le altre prendono da lei.
+const pilu = () => svgBase.replace(/(id="|url\(#)(pc-[a-z]+)/g, `$1$2-${++copie}`);
+const piluPronto = fetch('piccio.svg').then((r) => r.text()).then((t) => (svgBase = t)).catch(() => {});
+const piccio = (mossa = '', frase = '') =>
+  `<div class="piccio-box ${mossa}"><div class="piccio" role="img" aria-label="Pilù, il piccione postino">${pilu()}</div>${frase ? `<p class="fumetto">${esc(frase)}</p>` : ''}</div>`;
+piluPronto.then(() => document.querySelectorAll('[data-piccio]').forEach((el) => (el.innerHTML = pilu())));
+
+const FRASI = ['Ciao, sono Pilù, il tuo postino', 'Ogni mattina ti dico cosa è arrivato', 'Metto in cima le mail che contano', 'Ti preparo le risposte, formali o amichevoli', 'Lavoro e personale, tutto in un posto'];
+let fraseN = 0;
+setInterval(() => {
+  const f = $('fumettoBenvenuto');
+  if ($('accesso').hidden || document.hidden) return;
+  f.textContent = FRASI[(fraseN = (fraseN + 1) % FRASI.length)];
+  f.classList.remove('cambia'); void f.offsetWidth; f.classList.add('cambia');
+}, 3800);
+
+// Gli occhi seguono il dito o il mouse.
+let inAttesa = false;
+addEventListener('pointermove', (e) => {
+  if (inAttesa) return;
+  inAttesa = true;
+  requestAnimationFrame(() => {
+    inAttesa = false;
+    document.querySelectorAll('.pc-pupille').forEach((p) => {
+      const b = p.closest('svg').getBoundingClientRect();
+      if (!b.width) return;
+      const dx = e.clientX - (b.left + b.width / 2), dy = e.clientY - (b.top + b.height * 0.35);
+      const d = Math.hypot(dx, dy) || 1, k = Math.min(1, d / 300);
+      p.style.transform = `translate(${(dx / d) * 7 * k}px, ${(dy / d) * 6 * k}px)`;
+    });
+  });
+});
+
+// Ogni tanto Pilù fa un gesto a sorpresa.
+setInterval(() => {
+  if (document.hidden || ridotto()) return;
+  const visibili = [...document.querySelectorAll('.piccio:not(.mini)')].filter((p) => p.offsetParent);
+  const p = visibili[Math.floor(Math.random() * visibili.length)];
+  if (!p) return;
+  const t = ['trucco-cappello', 'trucco-guarda', 'trucco-salto', 'trucco-ali'][Math.floor(Math.random() * 4)];
+  p.classList.add(t);
+  setTimeout(() => p.classList.remove(t), 1700);
+}, 5500);
+
+function festaPilu(p) {
+  p.classList.remove('felice'); void p.offsetWidth; p.classList.add('felice');
+  const b = p.getBoundingClientRect();
+  cuori(b.left + b.width / 2, b.top + b.height * 0.3);
+}
+
+// ---------- Accesso ----------
+let client;
+function chiediAccesso(email = '') {
+  $('errore').textContent = '';
+  if (DEMO) return entraDemo(email);
+  if (!window.google?.accounts?.oauth2) return errore('Google non risponde. Controlla la connessione e riprova.');
+  if (GOOGLE_CLIENT_ID.startsWith('INSERISCI')) return errore('Manca l\'ID client di Google: segui la guida e incollalo in config.js.');
+  client ??= google.accounts.oauth2.initTokenClient({
+    client_id: GOOGLE_CLIENT_ID,
+    scope: SCOPE,
+    callback: async (r) => {
+      if (r.error) return errore('Accesso non riuscito. Riprova.');
+      if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...SCOPE.split(' '))) avviso('Mancano dei permessi: senza, non posso inviare risposte o archiviare');
+      try {
+        const p = await fetch(API + '/profile', { headers: { Authorization: `Bearer ${r.access_token}` } }).then((x) => x.json());
+        if (!p.emailAddress) throw new Error();
+        conti.set(p.emailAddress, { token: r.access_token, scade: Date.now() + (r.expires_in - 60) * 1000 });
+        salvaConti([...elencoConti(), p.emailAddress]);
+        attivo = p.emailAddress;
+        avvia();
+      } catch { errore('Non riesco a leggere il tuo indirizzo Gmail. Riprova.'); }
+    },
+    error_callback: (e) => errore(e.type === 'popup_closed' ? 'Hai chiuso la finestra di Google prima di finire.'
+      : e.type === 'popup_failed_to_open' ? `Il browser ha bloccato la finestra di Google. ${mobile ? 'Tocca Consenti sempre nel messaggio in basso' : 'Clicca l\'icona con la finestra barrata a destra dell\'indirizzo e scegli Consenti sempre'}, poi riprova.`
+      : 'Accesso non riuscito. Riprova.'),
+  });
+  // Account nuovo: Google fa scegliere. Account già noto: lo propone subito.
+  client.requestAccessToken(email ? { hint: email, prompt: '' } : { prompt: 'select_account' });
+}
+function errore(t) { $('errore').textContent = t; if (!$('guscio').hidden) avviso(t); }
+$('accedi').onclick = () => chiediAccesso();
+
+function vaiA(email) {
+  if (email === attivo) return;
+  attivo = email;
+  ricerca = null;
+  chiudiLettore();
+  if (tokenAttivo() || DEMO) return avvia();
+  disegnaConti();
+  chiediAccesso(email);
+}
+
+// Scollega un account: toglie permesso, elenco e tutti i suoi dati da questo dispositivo.
+function scollega(email) {
+  const t = conti.get(email)?.token;
+  if (t && !DEMO) google.accounts.oauth2.revoke(t, () => {});
+  conti.delete(email);
+  salvaConti(elencoConti().filter((x) => x !== email));
+  Object.keys(localStorage).filter((k) => k.startsWith(`posta:${email}:`)).forEach((k) => localStorage.removeItem(k));
+  avviso(`${email} scollegato da questo dispositivo`);
+  if (email !== attivo) return disegnaImpostazioni(), disegnaConti();
+  chiudiLettore();
+  const altro = elencoConti()[0];
+  attivo = '';
+  if (altro) return vaiA(altro);
+  messaggi = [];
+  $('guscio').hidden = true; $('accesso').hidden = false;
+}
+
+function disegnaConti() {
+  $('conti').innerHTML = elencoConti().map((email) => {
+    const [nome, dominio] = email.split('@');
+    return `<button class="conto ${email === attivo ? 'attivo' : ''}" data-conto="${esc(email)}" style="--c:${coloreDi(email)}" title="${esc(email)}" ${email === attivo ? 'aria-current="true"' : ''}>
+      <span class="pallino">${esc(email[0].toUpperCase())}</span><span class="conto-nome">${esc(nome)}<small>@${esc(dominio)}</small></span></button>`;
+  }).join('') + `<button class="conto aggiungi" data-aggiungi="1"><span class="pallino">${icona('piu')}</span><span class="conto-nome">Aggiungi account</span></button>`;
+  $('conti').querySelector('.attivo')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+}
+
+// ---------- Gmail ----------
+async function gmail(percorso, opzioni = {}) {
+  const t = tokenAttivo();
+  if (!t) throw new Error('scaduto');
+  const r = await fetch(API + percorso, { ...opzioni, headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' } });
+  if (r.status === 401) { conti.delete(attivo); throw new Error('scaduto'); }
+  if (r.status === 403) throw new Error('Google non dà il permesso: controlla la guida, sezione permessi');
+  if (!r.ok) throw new Error(`Gmail ha risposto con l'errore ${r.status}`);
+  return r.json();
+}
+const modifica = (id, cosa) => (DEMO ? Promise.resolve() : gmail(`/messages/${id}/modify`, { method: 'POST', body: JSON.stringify(cosa) }));
+
+async function leggiMail(q, quante) {
+  const elenco = await gmail('/messages?' + new URLSearchParams({ q, maxResults: String(quante) }));
+  const intestazioni = ['From', 'To', 'Cc', 'Subject', 'Date', 'List-Unsubscribe', 'Message-ID', 'Reply-To'].map((h) => `metadataHeaders=${h}`).join('&');
+  const pieni = await Promise.all((elenco.messages || []).map((m) => gmail(`/messages/${m.id}?format=metadata&${intestazioni}`)));
+  return pieni.map((m) => {
+    const h = Object.fromEntries((m.payload.headers || []).map((x) => [x.name.toLowerCase(), x.value]));
+    const from = h.from || '';
+    const fromEmail = (from.match(/<([^>]+)>/)?.[1] || from).toLowerCase();
+    return {
+      id: m.id, threadId: m.threadId, from, fromEmail, replyTo: h['reply-to'] || from, to: h.to || '', cc: h.cc || '',
+      subject: h.subject || '', snippet: decodifica(m.snippet || ''), labels: m.labelIds || [],
+      date: Number(m.internalDate), unsubscribe: !!h['list-unsubscribe'], messageId: h['message-id'] || '',
+      lastFromMe: fromEmail === attivo.toLowerCase(),
+    };
+  });
+}
+const caricaMail = () => (DEMO ? demo() : leggiMail('in:inbox newer_than:7d', 50));
+function decodifica(s) { const t = document.createElement('textarea'); t.innerHTML = s; return t.value; }
+
+// Testo completo di una mail. Mostrato sempre come testo semplice, mai come HTML.
+// shortcut: decodifica tutto come UTF-8; le rare mail in altri set di caratteri possono avere lettere strane.
+async function corpoMail(m) {
+  if (corpi.has(m.id)) return corpi.get(m.id);
+  if (DEMO) return m.corpo || m.snippet;
+  const full = await gmail(`/messages/${m.id}?format=full`);
+  const dec = (d) => new TextDecoder().decode(Uint8Array.from(atob(d.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)));
+  let semplice = '', html = '';
+  (function giro(p) {
+    if (!p) return;
+    if (p.mimeType === 'text/plain' && p.body?.data && !semplice) semplice = dec(p.body.data);
+    else if (p.mimeType === 'text/html' && p.body?.data && !html) html = dec(p.body.data);
+    (p.parts || []).forEach(giro);
+  })(full.payload);
+  let testo = semplice;
+  if (!testo && html) {
+    const doc = new DOMParser().parseFromString(html.replace(/<(br|\/p|\/div|\/tr|\/li|\/h\d)[^>]*>/gi, '$&\n'), 'text/html');
+    doc.querySelectorAll('style, script, head').forEach((e) => e.remove());
+    testo = doc.body.textContent;
+  }
+  testo = (testo || m.snippet).replace(/\n{3,}/g, '\n\n').trim();
+  corpi.set(m.id, testo);
+  return testo;
+}
+
+async function avvia() {
+  const primaVolta = $('guscio').hidden;
+  if (primaVolta) $('caricamento').hidden = false;
+  $('accedi').disabled = true; $('accedi').textContent = 'Un attimo…';
+  $('aggiorna').classList.add('gira');
+  try {
+    await piluPronto;
+    messaggi = await caricaMail();
+    corpi.clear();
+    $('accesso').hidden = true; $('guscio').hidden = false;
+    disegnaConti();
+    transizione(disegna);
+    if (leggi('auto', false)) { preparaBozze(messaggi); avviaAuto(); }
+    navigator.storage?.persist?.(); // chiede al browser di non cancellare da solo i dati salvati
+    if (!localStorage.getItem('posta:permessiVisti')) { localStorage.setItem('posta:permessiVisti', '1'); setTimeout(apriPermessi, 900); }
+  } catch (e) {
+    errore(e.message === 'scaduto' ? 'L\'accesso è scaduto: tocca il tuo account per rientrare.' : 'Non riesco a leggere la posta. ' + e.message);
+  } finally {
+    $('accedi').disabled = false; $('accedi').textContent = 'Accedi con Google';
+    $('caricamento').hidden = true;
+    $('aggiorna').classList.remove('gira');
+  }
+}
+$('aggiorna').onclick = () => (tokenAttivo() || DEMO ? avvia() : chiediAccesso(attivo));
+
+// ---------- Sezioni ----------
+function transizione(fn) {
+  if (document.startViewTransition && !ridotto() && !$('guscio').hidden) document.startViewTransition(fn);
+  else fn();
+}
+function mostraScheda(nome) {
+  if (nome === scheda) return;
+  transizione(() => {
+    scheda = nome;
+    document.querySelectorAll('[data-scheda]').forEach((b) => (b.dataset.scheda === nome ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+    document.querySelectorAll('.pannello').forEach((p) => (p.hidden = p.id !== nome));
+  });
+  scrollTo({ top: 0, behavior: ridotto() ? 'auto' : 'smooth' });
+}
+
+const ora = (d) => {
+  const data = new Date(d);
+  return data.toDateString() === new Date().toDateString()
+    ? data.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
+    : data.toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric' });
+};
+const nome = (m) => m.from.split('<')[0].replace(/"/g, '').trim() || m.fromEmail;
+const faccia = (testo, grande = false) => `<span class="faccia" style="--c:${coloreDi(testo)}${grande ? ';width:48px;height:48px' : ''}" aria-hidden="true">${esc((testo.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase())}</span>`;
+const classeMotivo = (t) => (t.includes('persona') ? 'p-persona' : /urgent|scade oggi|contiene/.test(t) ? 'p-urgente' : t.includes('risposta') ? 'p-risposta' : t.includes('newsletter') ? 'p-news' : '');
+const motivi = (m) => (m.motivi?.length ? `<p class="perche">${m.motivi.map((x) => `<span class="${classeMotivo(x)}">${esc(x.charAt(0).toUpperCase() + x.slice(1))}</span>`).join('')}</p>` : '');
+
+function riga(m, i, conMotivo) {
+  return `<li class="mail ${m.labels.includes('UNREAD') ? 'non-letta' : ''} ${aperta === m.id ? 'scelta' : ''}" style="--i:${Math.min(i, 10)}" data-apri="${esc(m.id)}" tabindex="0" role="button" aria-label="Apri la mail di ${esc(nome(m))}: ${esc(m.subject)}">
+    ${faccia(nome(m))}
+    <div>
+      <div class="mail-testa"><span class="mail-da">${esc(nome(m))}</span>${leggi('bozze', {})[m.id] ? '<span class="bozza-pronta">Bozza pronta</span>' : ''}<span class="ora">${ora(m.date)}</span></div>
+      <p class="mail-oggetto">${esc(m.subject || '(senza oggetto)')}</p>
+      <p class="mail-anteprima">${esc(m.snippet)}</p>
+      ${conMotivo ? motivi(m) : ''}
+    </div></li>`;
+}
+const vuoto = (titolo, testo, ic = 'sole') => `<div class="vuoto">${icona(ic)}<div><b>${esc(titolo)}</b>${esc(testo)}</div></div>`;
+const lista = (arr, vuotoHtml, conMotivo = false) => (arr.length ? `<ul class="lista">${arr.map((m, i) => riga(m, i, conMotivo)).join('')}</ul>` : vuotoHtml);
+
+function disegna() {
+  const r = riassunto(messaggi, leggi('persone', []));
+  messaggi = r.ordinati;
+  disegnaOggi(r);
+  disegnaPosta(r);
+  disegnaAttivita();
+  disegnaImpostazioni();
+  conteggi(r);
+}
+
+function conteggi(r = riassunto(messaggi, leggi('persone', []))) {
+  const valori = { oggi: r.daRispondere.length + r.scadonoOggi.length, posta: r.nonLette, dafare: leggi('attivita', []).filter((a) => !a.fatto).length };
+  for (const [k, v] of Object.entries(valori)) {
+    const el = document.querySelector(`[data-conteggio="${k}"]`);
+    const nuovo = v ? String(v) : '';
+    if (el.textContent !== nuovo) { el.textContent = nuovo; el.classList.remove('nuovo'); void el.offsetWidth; el.classList.add('nuovo'); }
+  }
+}
+
+// Nome ricavato dall'indirizzo: andrea.rossi -> Andrea Rossi, m.rossi -> M. Rossi
+const partiNome = () => attivo.split('@')[0].split(/[._-]+/).filter((x) => /^\p{L}+$/u.test(x)).map((x) => x[0].toUpperCase() + x.slice(1));
+const primoNome = () => (partiNome()[0]?.length > 1 ? partiNome()[0] : '');
+const mioNome = () => leggi('firma', '').trim() || partiNome().map((x) => (x.length === 1 ? x + '.' : x)).join(' ');
+
+function frasePilu(r, nuove) {
+  const h = new Date().getHours();
+  const ciao = `${h < 12 ? 'Buongiorno' : h < 18 ? 'Buon pomeriggio' : 'Buonasera'}${primoNome() ? ', ' + primoNome() : ''}.`;
+  if (!messaggi.length) return `${ciao} Questa settimana non è arrivato niente. Tutto tranquillo`;
+  if (r.scadonoOggi.length) return r.scadonoOggi.length === 1 ? `${ciao} Oggi scade una cosa: te l'ho messa qui sotto` : `${ciao} Oggi scadono ${r.scadonoOggi.length} cose: te le ho messe qui sotto`;
+  if (r.daRispondere.length) return `${ciao} ${r.daRispondere.length === 1 ? 'Una persona aspetta' : r.daRispondere.length + ' persone aspettano'} una tua risposta`;
+  if (nuove) return `${ciao} ${nuove === 1 ? 'È arrivata una mail nuova' : `Sono arrivate ${nuove} mail nuove`}, niente di urgente`;
+  return `${ciao} Niente di urgente oggi. Ti ho messo tutto in ordine`;
+}
+
+function disegnaOggi(r) {
+  const oggi = new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+  const nuove = messaggi.filter((m) => Date.now() - m.date < 864e5);
+  const daLeggere = nuove.filter((m) => m.labels.includes('UNREAD')).length;
+  $('oggi').innerHTML = `
+    ${piccio('saluta', frasePilu(r, nuove.length))}
+    <header class="testata"><h1>${esc(oggi.charAt(0).toUpperCase() + oggi.slice(1))}</h1><p class="sec">${esc(attivo)}${leggi('auto', false) ? ' · <span class="stato-auto">Risposta automatica attiva</span>' : ''}</p></header>
+    <div class="numeri">
+      <button class="numero giallo" style="--i:0" data-vai="posta"><b data-conta="${nuove.length}">0</b><span>Nuove</span><small>${daLeggere ? `${daLeggere} da leggere` : 'nelle ultime 24 ore'}</small></button>
+      <button class="numero rosa" style="--i:1" data-scorri="sez-risposta"><b data-conta="${r.daRispondere.length}">0</b><span>Aspettano te</span><small>una tua risposta</small></button>
+      <button class="numero azzurro" style="--i:2" data-scorri="sez-scadenze"><b data-conta="${r.scadonoOggi.length}">0</b><span>Scadono oggi</span><small>da non dimenticare</small></button>
+    </div>
+    <div class="colonne">
+      <section id="sez-scadenze"><h2 class="sezione">Scade oggi</h2>${lista(r.scadonoOggi, vuoto('Niente in scadenza oggi', 'Puoi stare tranquillo'))}</section>
+      <section id="sez-risposta"><h2 class="sezione">Aspettano una tua risposta</h2>${lista(r.daRispondere.slice(0, 6), vuoto('Nessuno ti aspetta', 'Hai risposto a tutti'))}</section>
+    </div>`;
+  contaNumeri();
+}
+
+function disegnaPosta(r = riassunto(messaggi, leggi('persone', []))) {
+  const primo = r.ordinati[0];
+  $('posta').innerHTML = `
+    ${piccio('salta', ricerca ? 'Ecco cosa ho trovato in tutta la tua posta' : primo ? `In cima c'è ${nome(primo)}${primo.motivi[0] ? ': ' + primo.motivi[0] : ''}` : 'Questa settimana non è arrivato niente')}
+    <header class="testata"><h1>Posta</h1><p class="sec">Ultimi 7 giorni, dalle più importanti. Accanto a ogni mail ti dico il perché</p></header>
+    <form id="formCerca" class="cerca" role="search">
+      ${icona('cerca')}<input id="testoCerca" type="search" placeholder="Cerca una persona, un argomento, una parola" aria-label="Cerca nella posta" value="${esc(ricerca?.q || '')}" enterkeyhint="search">
+      <button class="primario">Cerca</button>
+    </form>
+    ${ricerca ? `<h2 class="sezione">Risultati per “${esc(ricerca.q)}” <span class="quanti">${ricerca.risultati.length}</span><button type="button" class="link" data-fine-ricerca="1" style="margin-left:auto">Torna alla posta</button></h2>
+      ${lista(ricerca.risultati, vuoto('Nessun risultato', 'Prova con un\'altra parola o con il nome di chi ti ha scritto', 'cerca'))}`
+      : lista(r.ordinati, vuoto('Nessuna mail', 'Negli ultimi 7 giorni non è arrivato niente'), true)}`;
+}
+
+async function cerca(q) {
+  q = q.trim();
+  if (!q) { ricerca = null; return transizione(() => disegnaPosta()); }
+  const b = $('formCerca').querySelector('button');
+  b.disabled = true; b.textContent = 'Cerco…';
+  try {
+    const parole = q.toLowerCase().split(/\s+/);
+    const risultati = DEMO
+      ? messaggi.filter((m) => parole.every((p) => `${m.from} ${m.subject} ${m.snippet}`.toLowerCase().includes(p)))
+      : await leggiMail(q, 25);
+    ricerca = { q, risultati };
+    transizione(() => disegnaPosta());
+  } catch (e) {
+    avviso(e.message === 'scaduto' ? 'Accesso scaduto: tocca il tuo account in alto per rientrare' : 'Ricerca non riuscita, riprova');
+    b.disabled = false; b.textContent = 'Cerca';
+  }
+}
+
+// I numeri salgono da 0 al valore vero.
+function contaNumeri() {
+  document.querySelectorAll('[data-conta]').forEach((el) => {
+    const fine = Number(el.dataset.conta), t0 = performance.now() + 250;
+    if (ridotto() || !fine) return (el.textContent = fine);
+    const passo = (t) => { const k = Math.max(0, Math.min(1, (t - t0) / 800)); el.textContent = Math.round(fine * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(passo); };
+    requestAnimationFrame(passo);
+  });
+}
+
+// ---------- Mail aperta ----------
+const TONI = [['lei', 'Formale (Lei)'], ['collega', 'Professionale'], ['amico', 'Amichevole']];
+const tonoDi = (m) => tonoScelto || registro(m, corpi.get(m.id) || '');
+
+function disegnaRisposte(m) {
+  const box = $('risposte');
+  if (!box) return;
+  const tono = tonoDi(m);
+  const sugg = suggerimenti(m, { tono, mioNome: mioNome() });
+  const colori = ['', 'rosa', 'menta'];
+  const pronta = leggi('bozze', {})[m.id];
+  box.innerHTML = `
+    ${pronta ? `<div class="bozza-auto"><div><b>Ho già preparato una risposta</b><span class="sec piccolo">È tra le bozze di Gmail. Controllala e inviala tu.</span></div><button class="primario" data-bozza-auto="${esc(m.id)}">Rivedi e invia</button></div>` : ''}
+    <h3>${pronta ? 'Oppure rispondi in un altro modo' : 'Rispondi'}</h3>
+    <div class="toni" role="radiogroup" aria-label="Tono della risposta">${TONI.map(([k, t]) => `<button role="radio" aria-checked="${k === tono}" data-tono="${k}">${t}</button>`).join('')}</div>
+    <div class="chip-riga">
+      ${sugg.map((x, k) => `<button class="chip ${colori[k] || ''}" style="--k:${k}" data-rispondi="${esc(m.id)}" data-sugg="${k}">${esc(x.etichetta)}</button>`).join('')}
+      <button class="chip neutro" style="--k:${sugg.length}" data-rispondi="${esc(m.id)}" data-sugg="-1">${icona('matita')}Scrivo io</button>
+    </div>
+    <p class="nota">${tonoScelto ? 'Tono scelto da te.' : 'Tono scelto da Pilù in base a come ti hanno scritto.'} Puoi cambiarlo qui sopra</p>
+    <button class="secondario" data-attivita="${esc(m.id)}">${icona('attivita')}Aggiungi alle cose da fare</button>`;
+}
+
+async function apriMail(id, da) {
+  const m = trova(id);
+  if (!m) return;
+  aperta = id;
+  tonoScelto = null;
+  document.querySelectorAll('.mail').forEach((li) => li.classList.toggle('scelta', li.dataset.apri === id));
+  const quando = new Date(m.date).toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  const copia = altriDestinatari(m, attivo);
+  $('lettoreContenuto').innerHTML = `
+    ${motivi(m)}
+    <h2 class="lettore-oggetto">${esc(m.subject || '(senza oggetto)')}</h2>
+    <div class="mittente">${faccia(nome(m), true)}<div><b>${esc(nome(m))}</b><span class="meta">${esc(m.fromEmail)} · ${esc(quando)}</span>${copia.length ? `<span class="meta">In copia anche: ${esc(copia.join(', '))}</span>` : ''}</div></div>
+    <div class="corpo-mail" id="corpoMail"><div class="scheletro"><i></i><i></i><i></i></div></div>
+    <div class="rispondi-box" id="risposte"></div>`;
+  disegnaRisposte(m);
+  $('apriGmail').href = `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(attivo)}#all/${encodeURIComponent(m.threadId)}`;
+  $('archivia').dataset.archivia = id;
+  $('archivia').hidden = !m.labels.includes('INBOX');
+  const l = $('lettore');
+  l.hidden = false;
+  $('velo').hidden = false;
+  requestAnimationFrame(() => { l.classList.add('aperto'); $('velo').classList.add('visibile'); });
+  l.querySelector('[data-chiudi-lettore]').focus({ preventScroll: true });
+  lettoreDa = da;
+  // Aprirla qui vale come leggerla, anche su Gmail.
+  if (m.labels.includes('UNREAD')) {
+    m.labels = m.labels.filter((x) => x !== 'UNREAD');
+    document.querySelectorAll(`[data-apri="${CSS.escape(id)}"]`).forEach((li) => li.classList.remove('non-letta'));
+    conteggi();
+    modifica(id, { removeLabelIds: ['UNREAD'] }).catch(() => {});
+  }
+  try {
+    const testo = await corpoMail(m);
+    if (aperta !== id) return;
+    $('corpoMail').textContent = testo;
+    if (!tonoScelto) disegnaRisposte(m); // con il testo intero il tono si capisce meglio
+  } catch (e) {
+    if (aperta === id) $('corpoMail').textContent = e.message === 'scaduto' ? 'L\'accesso è scaduto: tocca il tuo account in alto per rientrare.' : m.snippet;
+  }
+}
+let lettoreDa = null;
+function chiudiLettore() {
+  if (aperta === null) return;
+  aperta = null;
+  const l = $('lettore');
+  l.classList.remove('aperto'); l.style.transform = '';
+  $('velo').classList.remove('visibile');
+  document.querySelectorAll('.mail.scelta').forEach((li) => li.classList.remove('scelta'));
+  setTimeout(() => { if (aperta === null) { l.hidden = true; $('velo').hidden = true; } }, ridotto() ? 0 : 480);
+  lettoreDa?.focus?.({ preventScroll: true });
+}
+$('velo').onclick = chiudiLettore;
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('finestraBozza').open) chiudiLettore(); });
+
+function archivia(id) {
+  const m = trova(id);
+  if (!m) return;
+  chiudiLettore();
+  const via = (l) => l.filter((x) => x.id !== id);
+  messaggi = via(messaggi);
+  if (ricerca) ricerca.risultati = via(ricerca.risultati);
+  transizione(disegna);
+  modifica(id, { removeLabelIds: ['INBOX'] }).catch(() => avviso('Archiviazione non riuscita su Gmail'));
+  avviso('Mail archiviata', { etichetta: 'Annulla', fn: () => {
+    messaggi.push(m);
+    transizione(disegna);
+    modifica(id, { addLabelIds: ['INBOX'] }).catch(() => {});
+  } });
+}
+
+// Sul telefono il foglio si chiude trascinandolo in giù.
+(() => {
+  const l = $('lettore');
+  let y0 = null, dy = 0;
+  l.addEventListener('pointerdown', (e) => {
+    if (largo() || !e.target.closest('.maniglia, .lettore-barra') || e.target.closest('a, button')) return;
+    y0 = e.clientY; dy = 0; l.classList.add('trascina'); l.setPointerCapture(e.pointerId);
+  });
+  l.addEventListener('pointermove', (e) => {
+    if (y0 === null) return;
+    dy = Math.max(0, e.clientY - y0);
+    l.style.transform = matchMedia('(min-width: 640px)').matches ? `translate(-50%, ${dy}px)` : `translateY(${dy}px)`;
+  });
+  const fine = () => {
+    if (y0 === null) return;
+    y0 = null; l.classList.remove('trascina');
+    if (dy > 120) chiudiLettore(); else l.style.transform = '';
+  };
+  l.addEventListener('pointerup', fine);
+  l.addEventListener('pointercancel', fine);
+})();
+
+// ---------- Cose da fare ----------
+function quandoTesto(ts) {
+  const g = (d) => new Date(new Date(d).toDateString()).getTime();
+  const diff = Math.round((g(ts) - g(Date.now())) / 864e5);
+  if (diff < 0) return ['passata', 'Scaduta il ' + new Date(ts).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })];
+  if (diff === 0) return ['oggi', 'Entro oggi'];
+  if (diff === 1) return ['', 'Entro domani'];
+  return ['', 'Entro ' + new Date(ts).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'short' })];
+}
+
+function disegnaAttivita() {
+  const elenco = leggi('attivita', []).sort((a, b) => a.fatto - b.fatto || (a.scadenza ?? Infinity) - (b.scadenza ?? Infinity));
+  const aperte = elenco.filter((a) => !a.fatto).length;
+  const gia = new Set(elenco.map((a) => a.id));
+  const nuove = messaggi.map((m) => attivita(m)).filter((a) => a && !gia.has(a.id));
+  const frase = !elenco.length ? (nuove.length ? `Ho trovato ${nuove.length === 1 ? 'una cosa' : nuove.length + ' cose'} da fare nelle tue mail. Le aggiungo?` : 'Qui finiscono le cose da fare che trovo nelle mail')
+    : aperte ? `Ti ${aperte === 1 ? 'manca una cosa' : 'mancano ' + aperte + ' cose'}. Una alla volta` : 'Hai finito tutto. Ottimo lavoro';
+  $('dafare').innerHTML = `
+    ${piccio(elenco.length && !aperte ? 'balla' : 'pensa', frase)}
+    <header class="testata"><h1>Da fare</h1><p class="sec">Le cose da fare nate dalle tue mail. Spunta quando hai finito</p></header>
+    ${nuove.length ? `<h2 class="sezione">Trovate nelle mail <span class="quanti">${nuove.length}</span></h2>
+      <div class="lista">${nuove.map((a, i) => `<div class="proposta" style="--i:${i}"><span>${esc(a.testo)}</span><button class="chip" data-attivita="${esc(a.id)}">${icona('piu')}Aggiungi</button></div>`).join('')}</div>` : ''}
+    <h2 class="sezione">Le tue cose da fare ${aperte ? `<span class="quanti">${aperte} da finire</span>` : ''}</h2>
+    ${elenco.length ? `<div class="lista">${elenco.map((a, i) => {
+      const [cl, q] = a.scadenza ? quandoTesto(a.scadenza) : ['', ''];
+      return `<div class="compito ${a.fatto ? 'fatto' : ''}" style="--i:${i}" data-compito="${esc(a.id)}">
+        <label><input type="checkbox" data-fatto="${esc(a.id)}" ${a.fatto ? 'checked' : ''} aria-label="Segna come fatta"><span class="testo-compito">${esc(a.scadenza ? a.testo.replace(/ entro [^)]+$/, '') : a.testo)}${q && !a.fatto ? `<br><span class="quando ${cl}">${q}</span>` : ''}</span></label>
+        <button class="icona-btn" data-elimina="${esc(a.id)}" aria-label="Elimina">${icona('cestino')}</button></div>`;
+    }).join('')}</div>` : vuoto('Ancora niente da fare', 'Apri una mail e premi "Aggiungi alle cose da fare"')}`;
+}
+
+function aggiungiAttivita(id, bottone) {
+  const m = trova(id);
+  const elenco = leggi('attivita', []);
+  if (!m) return;
+  if (elenco.some((a) => a.id === id)) return avviso('È già tra le cose da fare');
+  const a = attivita(m) || { id, testo: `Rispondere a ${nome(m)}: ${m.subject}`, scadenza: null };
+  elenco.push({ ...a, fatto: false, creata: Date.now() });
+  salva('attivita', elenco);
+  if (bottone) { const b = bottone.getBoundingClientRect(); cuori(b.left + b.width / 2, b.top); }
+  disegnaAttivita(); conteggi();
+  avviso('Aggiunta alle cose da fare');
+}
+
+function spuntaAttivita(input) {
+  const elenco = leggi('attivita', []);
+  const a = elenco.find((x) => x.id === input.dataset.fatto);
+  if (!a) return;
+  a.fatto = input.checked; salva('attivita', elenco);
+  input.closest('.compito').classList.toggle('fatto', a.fatto);
+  if (a.fatto) {
+    const b = input.getBoundingClientRect(); coriandoli(b.left + b.width / 2, b.top);
+    avviso(elenco.every((x) => x.fatto) ? 'Hai finito tutto. Ottimo lavoro' : 'Fatto, una in meno');
+  }
+  conteggi();
+  setTimeout(() => transizione(disegnaAttivita), 700);
+}
+
+function eliminaAttivita(id, bottone) {
+  const riga = bottone.closest('.compito');
+  const togli = () => { salva('attivita', leggi('attivita', []).filter((a) => a.id !== id)); disegnaAttivita(); conteggi(); };
+  if (ridotto()) return togli();
+  riga.animate([{ opacity: 1, transform: 'none', height: riga.offsetHeight + 'px' }, { opacity: 0, transform: 'translateX(40px)', height: '0px', paddingTop: 0, paddingBottom: 0 }], { duration: 320, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }).onfinish = togli;
+}
+
+// ---------- Impostazioni: account, firma, persone importanti, privacy ----------
+function disegnaImpostazioni() {
+  const p = leggi('persone', []);
+  $('impostazioni').innerHTML = `
+    ${piccio('cuore', 'Qui decidi tu: i tuoi account, la tua firma e chi va sempre in cima')}
+    <header class="testata"><h1>Impostazioni</h1><p class="sec">Valgono solo per te, su questo dispositivo</p></header>
+
+    <h2 class="sezione">I tuoi account</h2>
+    <div class="lista">${elencoConti().map((e, i) => `<div class="persona" style="--i:${i}">${faccia(e)}<span>${esc(e)}${e === attivo ? ' <em class="in-uso">in uso</em>' : ''}</span><button class="link" data-scollega="${esc(e)}">Scollega</button></div>`).join('')}
+      <div class="persona"><button class="secondario" data-aggiungi="1">${icona('piu')}Aggiungi un altro account Gmail</button></div></div>
+
+    <h2 class="sezione">Permessi</h2>
+    <div class="persona"><span>${riassuntoPermessi()}</span><button class="secondario" data-permessi="1">Controlla</button></div>
+
+    <h2 class="sezione">Risposta automatica</h2>
+    <label class="interruttore">
+      <input type="checkbox" id="autoRisposta" ${leggi('auto', false) ? 'checked' : ''}><span class="levetta" aria-hidden="true"></span>
+      <span><b>Prepara le risposte in bozza</b><span class="sec piccolo">Quando arriva una mail che aspetta una risposta, scrivo la bozza in Gmail con il tono giusto e ti avviso con una notifica. Non invio mai niente da solo: controlli e invii tu.</span></span>
+    </label>
+    <p class="nota" style="margin-top:8px">Funziona mentre Pilù è aperta, anche in secondo piano. L'accesso a Google dura circa un'ora: quando scade ti avviso e la riattivi con un tocco.</p>
+
+    <h2 class="sezione">La tua firma <span class="quanti">per ${esc(attivo)}</span></h2>
+    <form id="formFirma" class="riga-form colonna">
+      <textarea id="firma" rows="3" aria-label="Firma" placeholder="${esc(mioNome())}">${esc(leggi('firma', ''))}</textarea>
+      <div class="riga-form-fine"><span class="nota">La metto in fondo alle risposte. Esempio: Andrea Rossi, Ufficio acquisti</span><button class="primario">Salva</button></div>
+    </form>
+
+    <h2 class="sezione">Persone importanti</h2>
+    <p class="sec piccolo" style="margin:-4px 0 12px">Le loro mail vanno sempre in cima. Scrivi un indirizzo, un cognome o un dominio (azienda.it)</p>
+    <form id="formPersona" class="riga-form">
+      <input id="nuovaPersona" aria-label="Persona importante" placeholder="Es. capo@azienda.it" autocomplete="off" enterkeyhint="done">
+      <button class="primario">Aggiungi</button>
+    </form>
+    ${p.length ? `<div class="lista">${p.map((x, i) => `<div class="persona" style="--i:${i}">${faccia(x)}<span>${esc(x)}</span><button class="icona-btn" data-togli="${i}" aria-label="Togli ${esc(x)}">${icona('cestino')}</button></div>`).join('')}</div>`
+      : vuoto('Nessuna persona ancora', 'Per esempio il tuo capo, un cliente importante, la scuola', 'persone')}
+
+    <h2 class="sezione">Privacy</h2>
+    ${vuoto('La tua posta è solo tua', 'Pilù non ha un server: le mail passano solo tra questo dispositivo e Google. Chi usa Pilù sul suo telefono vede solo i suoi account, mai i tuoi. Se scolleghi un account, cancello da qui anche i suoi dati.', 'lucchetto')}
+    <p style="margin-top:12px"><a class="link" href="privacy.html" style="padding-left:0">Leggi l'informativa privacy completa</a></p>`;
+}
+
+document.addEventListener('submit', (e) => {
+  const id = e.target.id;
+  if (!['formPersona', 'formFirma', 'formCerca'].includes(id)) return;
+  e.preventDefault();
+  if (id === 'formCerca') return cerca($('testoCerca').value);
+  if (id === 'formFirma') { salva('firma', $('firma').value.trim()); return avviso('Firma salvata'); }
+  const v = $('nuovaPersona').value.trim();
+  if (!v) return $('nuovaPersona').focus();
+  salva('persone', [...new Set([...leggi('persone', []), v])]);
+  transizione(disegna);
+  avviso(`${v} aggiunto alle persone importanti`);
+  requestAnimationFrame(() => $('nuovaPersona')?.focus());
+});
+
+// ---------- Risposta automatica: bozza pronta + notifica. Non invia mai da sola. ----------
+// shortcut: senza server funziona solo con l'app aperta (anche in secondo piano); per farlo ad app chiusa servirebbe un server con notifiche push.
+let timerAuto = null;
+function avviaAuto() {
+  clearInterval(timerAuto);
+  if (leggi('auto', false)) timerAuto = setInterval(controllaNuove, DEMO ? 15000 : 180000);
+}
+
+async function controllaNuove() {
+  if (!leggi('auto', false)) return clearInterval(timerAuto);
+  if (!DEMO && !tokenAttivo()) {
+    clearInterval(timerAuto);
+    return notifica('Risposta automatica in pausa', 'L\'accesso a Google è scaduto. Apri Pilù e tocca il tuo account per riattivarla.', 'pausa');
+  }
+  try {
+    if (DEMO) demoArrivata = true;
+    messaggi = await caricaMail();
+    disegna();
+    await preparaBozze(messaggi);
+  } catch { /* riprova al prossimo giro */ }
+}
+
+// Per ogni mail mai vista che aspetta una risposta: bozza in Gmail e notifica.
+async function preparaBozze(lista) {
+  const viste = new Set(leggi('viste', []));
+  const nuove = lista.filter((m) => !viste.has(m.id));
+  salva('viste', [...viste, ...nuove.map((m) => m.id)].slice(-500));
+  for (const m of nuove.filter(aspettaRisposta)) {
+    try { await preparaBozza(m); } catch { avviso(`Non sono riuscito a preparare la bozza per ${nome(m)}`); }
+  }
+}
+
+async function preparaBozza(m) {
+  if (leggi('bozze', {})[m.id]) return;
+  let corpo = '';
+  try { corpo = await corpoMail(m); } catch { /* basta l'anteprima */ }
+  const tono = registro(m, corpo);
+  const testo = suggerimenti(m, { tono, mioNome: mioNome() })[0]?.testo;
+  if (!testo) return;
+  const cc = altriDestinatari(m, attivo);
+  const id = DEMO ? 'prova' : (await gmail('/drafts', { method: 'POST', body: JSON.stringify({ message: { raw: mailGrezza(m, testo, cc), threadId: m.threadId } }) })).id;
+  salva('bozze', { ...leggi('bozze', {}), [m.id]: { id, testo } });
+  disegna();
+  notifica(`Risposta pronta per ${nome(m)}`, `"${m.subject}": l'ho messa in bozza. Controllala e inviala tu.`, m.id);
+}
+
+function togliBozza(id) {
+  const b = leggi('bozze', {});
+  if (!b[id]) return;
+  delete b[id];
+  salva('bozze', b);
+  disegna();
+}
+
+async function notifica(titolo, testo, tag) {
+  if (!document.hidden) avviso(titolo);
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const reg = await navigator.serviceWorker?.getRegistration();
+  const opz = { body: testo, icon: 'icon-192.png', badge: 'icon-192.png', tag, data: { id: tag } };
+  if (reg) reg.showNotification(titolo, opz);
+  else new Notification(titolo, opz);
+}
+
+document.addEventListener('change', async (e) => {
+  if (e.target.id !== 'autoRisposta') return;
+  const on = e.target.checked;
+  salva('auto', on);
+  if (!on) { clearInterval(timerAuto); disegna(); return avviso('Risposta automatica spenta'); }
+  // Le mail già arrivate non contano: da qui in poi preparo le bozze per quelle nuove.
+  salva('viste', [...new Set([...leggi('viste', []), ...messaggi.map((m) => m.id)])]);
+  let permesso = 'Notification' in window ? Notification.permission : 'denied';
+  if (permesso === 'default') permesso = await Notification.requestPermission();
+  avviaAuto();
+  disegna();
+  avviso(permesso === 'granted' ? 'Risposta automatica attiva: ti avviso con una notifica' : 'Attiva. Le notifiche sono bloccate: ti avviso solo dentro l\'app');
+  if (permesso !== 'granted') apriPermessi();
+  if (DEMO) setTimeout(controllaNuove, 5000);
+});
+
+// ---------- Permessi: Gmail, notifiche, installazione ----------
+// Una pagina web non può aprire le impostazioni del telefono: dove si può (Windows, Mac) c'è il collegamento diretto, altrove i passi esatti.
+const ua = navigator.userAgent;
+const sistema = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'ios' : /Android/.test(ua) ? 'android' : /Windows/.test(ua) ? 'windows' : /Macintosh/.test(ua) ? 'mac' : 'altro';
+const mobile = sistema === 'ios' || sistema === 'android';
+const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'il browser';
+const installata = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const statoNotifiche = () => ('Notification' in window ? Notification.permission : 'assente');
+let richiestaInstalla = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); richiestaInstalla = e; });
+addEventListener('appinstalled', () => { richiestaInstalla = null; avviso('Pilù è installata'); if ($('finestraPermessi').open) disegnaPermessi(); });
+
+function passiNotifiche() {
+  if (sistema === 'ios') return installata()
+    ? { passi: ["Apri Impostazioni dell'iPhone", 'Tocca Notifiche, poi Pilù', 'Attiva Consenti notifiche'] }
+    : { passi: ['Su iPhone le notifiche arrivano solo con Pilù installata: fai prima il passo "Installa l\'app" qui sotto', 'Poi apri Pilù dall\'icona e premi di nuovo Attiva'] };
+  if (sistema === 'android') return installata()
+    ? { passi: ["Tieni premuta l'icona di Pilù sulla schermata Home", 'Tocca Info app (la i)', 'Tocca Notifiche e attiva Consenti notifiche', 'Torna su Pilù'] }
+    : { passi: [`In ${browser}, tocca l'icona a sinistra dell'indirizzo`, 'Tocca Autorizzazioni (o Impostazioni sito), poi Notifiche', 'Scegli Consenti e ricarica la pagina'] };
+  const inizio = installata()
+    ? [`Nella finestra di Pilù clicca i tre puntini in alto a destra, poi Impostazioni sito (o Informazioni sull'app)`]
+    : browser === 'Safari' ? ['Nel menu Safari scegli Impostazioni, poi Siti web > Notifiche'] : [`Clicca l'icona a sinistra dell'indirizzo in ${browser}`];
+  const passi = [...inizio, browser === 'Safari' ? 'Accanto a Pilù scegli Consenti' : 'Accanto a Notifiche scegli Consenti', 'Ricarica la pagina'];
+  if (sistema === 'windows') return { passi: [...passi, `Se ancora non arrivano, controlla che ${browser} abbia le notifiche attive in Windows`], link: { href: 'ms-settings:notifications', testo: 'Apri le notifiche di Windows' } };
+  if (sistema === 'mac') return { passi: [...passi, `Se ancora non arrivano, controlla che ${browser} abbia le notifiche attive sul Mac`], link: { href: 'x-apple.systempreferences:com.apple.Notifications-Settings.extension', testo: 'Apri le notifiche del Mac' } };
+  return { passi };
+}
+
+function passiInstalla() {
+  if (sistema === 'ios') return browser === 'Safari' || !/CriOS|FxiOS|EdgiOS/.test(ua)
+    ? ['Tocca il tasto Condividi (il quadrato con la freccia in su)', 'Scegli Aggiungi alla schermata Home, poi Aggiungi', "Apri Pilù dall'icona sulla schermata Home"]
+    : ['Apri questa pagina con Safari', 'Tocca Condividi > Aggiungi alla schermata Home'];
+  if (sistema === 'android') return [`Apri il menu di ${browser} (tre puntini in alto)`, 'Tocca Installa app (o Aggiungi a schermata Home)', 'Conferma con Installa'];
+  if (browser === 'Firefox') return ['Firefox non installa le app: apri Pilù con Chrome o Edge e premi di nuovo Installa'];
+  if (browser === 'Safari') return ['Nel menu File scegli Aggiungi al Dock', 'Conferma con Aggiungi'];
+  return ["Nella barra dell'indirizzo, a destra, clicca l'icona Installa (un monitor con la freccia)", 'Conferma con Installa'];
+}
+
+function riassuntoPermessi() {
+  const n = statoNotifiche() === 'granted', i = installata();
+  return n && i ? 'Tutto attivo' : `Notifiche ${n ? 'attive' : 'non attive'} · App ${i ? 'installata' : 'non installata'}`;
+}
+
+function voce(id, ic, titolo, testo, ok, bottone, passi, link) {
+  return `<li class="permesso ${ok ? 'ok' : ''}">
+    <span class="permesso-ico">${icona(ok ? 'spunta' : ic)}</span>
+    <div class="permesso-testo"><b>${titolo}</b><span class="sec piccolo">${testo}</span>
+      ${passi ? `<ol id="passi-${id}" class="passi" ${ok ? 'hidden' : ''}>${passi.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>${link ? `<a class="secondario" href="${link.href}">${esc(link.testo)}</a>` : ''}` : ''}
+    </div>
+    ${ok ? '<span class="pill-ok">Attivo</span>' : bottone || ''}
+  </li>`;
+}
+
+function disegnaPermessi() {
+  const n = statoNotifiche();
+  const pn = passiNotifiche();
+  const gmailOk = DEMO || !!tokenAttivo();
+  $('permessiLista').innerHTML = [
+    voce('gmail', 'lucchetto', 'Accesso a Gmail', 'Per leggere le mail, preparare le bozze e inviare solo le risposte che confermi tu', gmailOk,
+      `<button type="button" class="primario" data-aggiungi="1">Accedi</button>`),
+    voce('notifiche', 'campanella', 'Notifiche', 'Ti avviso quando preparo una risposta in bozza o quando l\'accesso scade',
+      n === 'granted',
+      n === 'default' ? '<button type="button" class="primario" data-perm="notifiche">Attiva</button>' : `<span class="pill-no">${n === 'assente' ? 'Non ancora' : 'Bloccate'}</span>`,
+      n === 'default' ? null : pn.passi, n === 'default' ? null : pn.link),
+    voce('installa', 'scarica', "Installa l'app", sistema === 'ios' ? 'Su iPhone serve anche per ricevere le notifiche' : 'Pilù si apre come un\'app, dalla schermata Home o dal menu Start',
+      installata(),
+      richiestaInstalla ? '<button type="button" class="primario" data-perm="installa">Installa</button>' : `<button type="button" class="secondario" data-passi="passi-installa">Come fare</button>`,
+      richiestaInstalla ? null : passiInstalla()),
+  ].join('');
+  const fuori = $('permessiLista').querySelector('#passi-installa');
+  if (fuori && !installata()) fuori.hidden = true;
+}
+
+function apriPermessi() {
+  disegnaPermessi();
+  if (!$('finestraPermessi').open) $('finestraPermessi').showModal();
+}
+
+async function chiediPermesso(tipo) {
+  if (tipo === 'notifiche') {
+    const esito = await Notification.requestPermission();
+    if (esito === 'granted') notifica('Notifiche attive', 'Ti avviso qui quando preparo una risposta per te.', 'prova');
+  }
+  if (tipo === 'installa' && richiestaInstalla) {
+    richiestaInstalla.prompt();
+    await richiestaInstalla.userChoice;
+    richiestaInstalla = null;
+  }
+  disegnaPermessi();
+  disegnaImpostazioni();
+}
+
+// ---------- Risposte ----------
+let inRisposta = null, copiaPossibile = [];
+function apriBozza(id, k) {
+  inRisposta = trova(id);
+  if (!inRisposta) return;
+  const m = inRisposta, tono = tonoDi(m);
+  $('bozzaTitolo').textContent = 'Re: ' + m.subject.replace(/^re:\s*/i, '');
+  $('bozzaA').textContent = 'A: ' + m.replyTo;
+  copiaPossibile = altriDestinatari(m, attivo);
+  $('bozzaCopia').hidden = !copiaPossibile.length;
+  $('bozzaTutti').checked = copiaPossibile.length > 0;
+  $('bozzaCopiaChi').textContent = copiaPossibile.join(', ');
+  const consiglio = consiglioOrario(tono);
+  $('bozzaConsiglio').hidden = !consiglio;
+  $('bozzaConsiglio').lastChild.textContent = consiglio;
+  const opz = { tono, mioNome: mioNome() };
+  $('bozzaNota').textContent = leggi('firma', '') ? 'Controlla il testo: puoi cambiarlo come vuoi prima di inviare.' : 'Controlla il testo prima di inviare. La firma la puoi cambiare in Impostazioni.';
+  $('bozzaTesto').value = k === -2 ? leggi('bozze', {})[m.id]?.testo || '' : k >= 0 ? suggerimenti(m, opz)[k]?.testo || '' : componi(m, '', opz);
+  $('finestraBozza').showModal();
+  const t = $('bozzaTesto');
+  if (k < 0) { const pos = t.value.indexOf('\n\n') + 2; t.setSelectionRange(pos, pos); }
+  t.focus();
+}
+
+$('finestraBozza').onclose = async () => {
+  if ($('finestraBozza').returnValue !== 'invia' || !inRisposta) return;
+  const m = inRisposta, testo = $('bozzaTesto').value;
+  const cc = $('bozzaTutti').checked ? copiaPossibile : [];
+  const b = $('bozzaInvia').getBoundingClientRect();
+  if (DEMO) { togliBozza(m.id); cuori(b.left + b.width / 2, b.top); return avviso(`Prova: la risposta non è partita davvero${cc.length ? ` (in copia: ${cc.length})` : ''}`); }
+  try {
+    const raw = mailGrezza(m, testo, cc), pronta = leggi('bozze', {})[m.id];
+    // Se c'è la bozza automatica, si invia quella (con il testo aggiornato), così non resta un doppione in Gmail.
+    if (pronta) await gmail('/drafts/send', { method: 'POST', body: JSON.stringify({ id: pronta.id, message: { raw, threadId: m.threadId } }) });
+    else await gmail('/messages/send', { method: 'POST', body: JSON.stringify({ raw, threadId: m.threadId }) });
+    togliBozza(m.id);
+    cuori(innerWidth / 2, innerHeight / 2);
+    avviso(`Risposta inviata a ${nome(m)}${cc.length ? ` e a ${cc.length} in copia` : ''}`);
+  } catch (e) {
+    avviso(e.message === 'scaduto' ? 'Accesso scaduto: la risposta non è partita. Tocca il tuo account e riprova' : 'Invio non riuscito, riprova');
+    $('bozzaTesto').value = testo;
+    $('finestraBozza').showModal();
+  }
+};
+
+const b64 = (s) => { let bin = ''; new TextEncoder().encode(s).forEach((c) => (bin += String.fromCharCode(c))); return btoa(bin); };
+export function mailGrezza(m, testo, cc = []) {
+  const oggetto = 'Re: ' + m.subject.replace(/^re:\s*/i, '');
+  const pulisci = (s) => s.replace(/[\r\n]/g, '');
+  const righe = [`To: ${pulisci(m.replyTo)}`];
+  if (cc.length) righe.push(`Cc: ${pulisci(cc.join(', '))}`);
+  righe.push(`Subject: =?UTF-8?B?${b64(oggetto)}?=`);
+  if (m.messageId) righe.push(`In-Reply-To: ${pulisci(m.messageId)}`, `References: ${pulisci(m.messageId)}`);
+  righe.push('MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', b64(testo));
+  return b64(righe.join('\r\n')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+// ---------- Clic e tastiera ----------
+document.addEventListener('click', (e) => {
+  const p = e.target.closest('.piccio');
+  if (p) return festaPilu(p);
+  const t = e.target.closest('button, input, [data-apri]');
+  if (!t) return;
+  const d = t.dataset;
+  if (d.scheda) mostraScheda(d.scheda);
+  else if (d.apri) apriMail(d.apri, t);
+  else if (d.chiudiLettore !== undefined) chiudiLettore();
+  else if (d.tono) { tonoScelto = d.tono; const m = trova(aperta); if (m) disegnaRisposte(m); }
+  else if (d.rispondi) apriBozza(d.rispondi, Number(d.sugg));
+  else if (d.bozzaAuto) apriBozza(d.bozzaAuto, -2);
+  else if (d.permessi) apriPermessi();
+  else if (d.perm) chiediPermesso(d.perm);
+  else if (d.passi) { const el = $(d.passi); el.hidden = !el.hidden; }
+  else if (d.archivia) archivia(d.archivia);
+  else if (d.attivita) aggiungiAttivita(d.attivita, t);
+  else if (d.fatto) spuntaAttivita(t);
+  else if (d.elimina) eliminaAttivita(d.elimina, t);
+  else if (d.conto) vaiA(d.conto);
+  else if (d.aggiungi) chiediAccesso();
+  else if (d.scollega) scollega(d.scollega);
+  else if (d.vai) mostraScheda(d.vai);
+  else if (d.fineRicerca) { ricerca = null; transizione(() => disegnaPosta()); }
+  else if (d.scorri) $(d.scorri)?.scrollIntoView({ behavior: ridotto() ? 'auto' : 'smooth', block: 'start' });
+  else if (d.togli) { const l = leggi('persone', []); const via = l.splice(Number(d.togli), 1)[0]; salva('persone', l); transizione(disegna); avviso(`${via} tolto dalle persone importanti`); }
+});
+document.addEventListener('keydown', (e) => {
+  const t = e.target.closest?.('[data-apri]');
+  if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); apriMail(t.dataset.apri, t); }
+});
+
+// ---------- Effetti ----------
+function avviso(testo, azione) {
+  document.querySelectorAll('.avviso').forEach((x) => x.remove());
+  const d = document.createElement('div');
+  d.className = 'avviso'; d.setAttribute('role', 'status');
+  d.innerHTML = `<span class="piccio mini">${pilu()}</span>`;
+  d.append(testo);
+  if (azione) {
+    const b = document.createElement('button');
+    b.className = 'avviso-azione'; b.textContent = azione.etichetta;
+    b.onclick = (e) => { e.stopPropagation(); d.remove(); azione.fn(); };
+    d.append(b);
+  }
+  document.body.append(d);
+  setTimeout(() => { d.classList.add('via'); setTimeout(() => d.remove(), 260); }, azione ? 5000 : 2600);
+}
+function cuori(x, y) {
+  if (ridotto()) return;
+  for (let i = 0; i < 7; i++) {
+    const c = document.createElement('span');
+    c.className = 'cuoricino';
+    c.style.cssText = `left:${x}px;top:${y}px;--dx:${(Math.random() - 0.5) * 140}px;--dy:${-80 - Math.random() * 80}px;animation-delay:${i * 60}ms`;
+    c.innerHTML = `<svg viewBox="0 0 20 18"><path d="M10 17C4 12 0 9 0 5a5 5 0 0 1 10-2 5 5 0 0 1 10 2c0 4-4 7-10 12z" fill="${['#ff4d6d', '#ff8fb1', '#a78bfa'][i % 3]}"/></svg>`;
+    document.body.append(c);
+    setTimeout(() => c.remove(), 1500);
+  }
+}
+function coriandoli(x, y) {
+  if (ridotto()) return;
+  const colori = ['#ff8a3d', '#5b6ee8', '#ff4d6d', '#2dd4bf', '#ffc93c', '#e879f9'];
+  for (let i = 0; i < 28; i++) {
+    const c = document.createElement('span');
+    c.className = 'coriandolo';
+    c.style.cssText = `left:${x}px;top:${y}px;background:${colori[i % colori.length]};--dx:${(Math.random() - 0.5) * 260}px;--dy:${-60 - Math.random() * 160}px;--r:${Math.random() * 720}deg`;
+    document.body.append(c);
+    setTimeout(() => c.remove(), 1100);
+  }
+}
+
+// ---------- Prova (?demo nell'indirizzo): una persona con account di lavoro e personale, mail finte ----------
+function entraDemo(email) {
+  const finti = ['m.rossi@lavoro-esempio.it', 'marco@esempio.it'];
+  const e = email || finti.find((x) => !conti.has(x)) || finti[0];
+  conti.set(e, { token: 'prova', scade: Infinity });
+  salvaConti([...elencoConti(), e]);
+  attivo = e;
+  avvia();
+}
+
+let demoArrivata = false;
+function demo() {
+  const h = (ore) => Date.now() - ore * 36e5;
+  const m = (id, from, subject, corpo, labels, ore, extra = {}) => ({
+    id: attivo + id, threadId: id, from, fromEmail: from.match(/<(.+)>/)[1], replyTo: from, to: attivo, cc: '', subject,
+    snippet: corpo.replace(/\s+/g, ' ').slice(0, 140), corpo, labels: ['INBOX', ...labels], date: h(ore), unsubscribe: false, messageId: '', lastFromMe: false, ...extra,
+  });
+  if (attivo.includes('lavoro')) return [
+    m('1', 'Giulia Ferri <g.ferri@clienteferri.it>', 'Richiesta preventivo impianto', 'Buongiorno,\n\nle scrivo per chiederle un preventivo per l\'impianto dell\'ufficio di via Roma. Potrebbe inviarmelo entro venerdì?\n\nResto a disposizione per un sopralluogo.\n\nCordiali saluti\nGiulia Ferri', ['UNREAD', 'IMPORTANT'], 2),
+    m('2', 'Luca Neri <luca.neri@lavoro-esempio.it>', 'Riunione di lunedì', 'Ciao Marco,\n\nconfermi la riunione di lunedì alle 10? Porto io i numeri del trimestre. Ho messo in copia anche Sara.\n\nLuca', ['UNREAD'], 5, { cc: 'Sara Conti <sara.conti@lavoro-esempio.it>' }),
+    m('3', 'Amministrazione Fornitore Srl <amministrazione@fornitore-esempio.it>', 'Fattura n. 245 in scadenza', 'Gentile cliente,\n\nle ricordiamo che la fattura n. 245 di 1.240,00 euro scade il 28/12. Può effettuare il bonifico alle coordinate indicate in fattura.\n\nDistinti saluti\nUfficio amministrazione', [], 20),
+    m('4', 'Sara Conti <sara.conti@lavoro-esempio.it>', 'Documenti per il cliente Ferri', 'Ciao, puoi mandarmi entro oggi le schede tecniche per il cliente Ferri? Così preparo l\'offerta. Grazie!', ['UNREAD'], 7),
+    m('5', 'Webinar Pro <news@webinar-esempio.it>', 'Ultimi posti per il corso di gennaio', 'Iscriviti ora: sconto del 30% solo oggi. Non perdere l\'occasione.', ['CATEGORY_PROMOTIONS'], 3, { unsubscribe: true }),
+    ...(demoArrivata ? [m('7', 'Paolo Verdi <p.verdi@verdi-esempio.it>', 'Appuntamento di giovedì', 'Buongiorno,\n\npuò confermarmi l\'appuntamento di giovedì alle 15 presso il vostro ufficio?\n\nCordiali saluti\nPaolo Verdi', ['UNREAD'], 0)] : []),
+    m('6', 'Andrea Galli <a.galli@studiogalli-esempio.it>', 'Contratto di manutenzione', 'Buongiorno Marco, ti giro la bozza del contratto di manutenzione. Mi fai sapere se va bene così? Grazie, Andrea', [], 80),
+  ];
+  return [
+    m('a', 'Officina Ferri <info@officinaferri-esempio.it>', 'La sua auto è pronta', 'Buongiorno,\n\nla sua auto è pronta. Può passare a ritirarla entro domani, dalle 8 alle 18.\n\nCordiali saluti\nOfficina Ferri', ['UNREAD'], 1),
+    m('b', 'Palestra Sole <info@palestrasole-esempio.it>', 'Rinnovo abbonamento', 'Il tuo abbonamento scade oggi: puoi rinnovarlo online in due minuti.', ['UNREAD', 'IMPORTANT'], 4),
+    m('c', 'Laura Bianchi <laura.bianchi@gmail.example>', 'Cena di sabato', 'Ciao! Ci siete sabato sera? Fammi sapere così prenoto il tavolo per tutti. Un abbraccio', [], 12),
+    m('d', 'Enel Energia <noreply@enel-esempio.it>', 'La tua bolletta è disponibile', 'Importo 84,20 euro, scadenza il 28/12. Puoi pagare online o in posta.', ['CATEGORY_UPDATES'], 20),
+  ];
+}

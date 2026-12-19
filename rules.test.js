@@ -1,0 +1,64 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { trovaScadenza, scadeOggi, priorita, riassunto, attivita, bozza, aspettaRisposta, suggerimenti, registro, componi, consiglioOrario, altriDestinatari } from './rules.js';
+
+const oggi = new Date(2026, 11, 16); // mercoledi 16 dicembre 2026
+const mail = (o) => ({ id: '1', from: 'Mario Rossi <mario@rossi.it>', fromEmail: 'mario@rossi.it', subject: '', snippet: '', labels: [], date: 0, unsubscribe: false, lastFromMe: false, ...o });
+
+test('scadenze', () => {
+  assert.equal(trovaScadenza(mail({ snippet: 'mandare preventivo entro venerdì' }), oggi).getDate(), 18);
+  assert.equal(trovaScadenza(mail({ snippet: 'entro venerdi' }), oggi).getDate(), 18);
+  assert.equal(trovaScadenza(mail({ snippet: 'scade il 20/12' }), oggi).getDate(), 20);
+  assert.ok(scadeOggi(mail({ subject: 'Pagamento entro oggi' }), oggi));
+  assert.equal(trovaScadenza(mail({ snippet: 'ciao come stai' }), oggi), null);
+});
+
+test('priorita e newsletter', () => {
+  const urg = priorita(mail({ subject: 'URGENTE fattura' }), [], oggi);
+  assert.ok(urg.motivi.includes('contiene "urgente"'));
+  const imp = priorita(mail({ subject: 'ciao' }), ['rossi.it'], oggi);
+  assert.ok(imp.motivi.includes('persona importante'));
+  const news = mail({ subject: 'Offerte urgenti!', unsubscribe: true });
+  assert.ok(priorita(news, [], oggi).punti < urg.punti);
+  assert.equal(aspettaRisposta(mail({ snippet: 'Mi fai sapere?', lastFromMe: true })), false);
+});
+
+test('riassunto, attivita, bozza', () => {
+  const r = riassunto([mail({ id: 'a', subject: 'news', unsubscribe: true }), mail({ id: 'b', subject: 'Puoi confermare entro oggi?' })], [], oggi);
+  assert.equal(r.ordinati[0].id, 'b');
+  assert.equal(r.daRispondere.length, 1);
+  assert.equal(r.scadonoOggi.length, 1);
+  assert.match(attivita(mail({ subject: 'Preventivo', snippet: 'mandare preventivo entro venerdì' }), oggi).testo, /Mario Rossi.*venerdì/);
+  assert.equal(attivita(mail({ subject: 'ciao' }), oggi), null);
+  assert.match(bozza(mail({ subject: 'Preventivo da mandare' }), { ora: new Date(2026, 11, 16, 10) }), /^Gentile Mario Rossi,/);
+});
+
+test('risposte veloci', () => {
+  const ora = new Date(2026, 11, 16, 10);
+  assert.equal(suggerimenti(mail({ subject: 'Cena di sabato', snippet: 'ci siete?' }), { ora })[0].etichetta, 'Confermo');
+  assert.equal(suggerimenti(mail({ subject: 'Bolletta', snippet: 'scadenza il 28/12' }), { ora })[0].etichetta, 'Provvedo');
+  assert.equal(suggerimenti(mail({ subject: 'Offerte', unsubscribe: true })).length, 0);
+});
+
+test('tono, saluto, firma e copia', () => {
+  const amico = mail({ from: 'Laura Bianchi <laura@gmail.com>', fromEmail: 'laura@gmail.com', snippet: 'Ciao! ci vediamo?' });
+  const cliente = mail({ snippet: 'Buongiorno, può inviarmi il preventivo? Cordiali saluti' });
+  const collega = mail({ from: 'Marco Neri <marco@azienda.it>', fromEmail: 'marco@azienda.it', snippet: 'Ciao, puoi mandarmi il file?' });
+  const ufficio = mail({ from: 'Studio Rossi <info@studiorossi.it>', fromEmail: 'info@studiorossi.it', snippet: 'Il documento è pronto.' });
+  assert.equal(registro(amico), 'amico');
+  assert.equal(registro(cliente), 'lei');
+  assert.equal(registro(collega), 'collega');
+  assert.equal(registro(ufficio), 'lei');
+  const sera = new Date(2026, 11, 16, 19);
+  assert.equal(componi(ufficio, 'Grazie.', { tono: 'lei', mioNome: 'Andrea', ora: sera }), 'Buonasera,\n\nGrazie.\n\nCordiali saluti,\nAndrea');
+  assert.match(componi(collega, 'Ok.', { tono: 'collega', ora: new Date(2026, 11, 16, 9) }), /^Buongiorno Marco,[\s\S]*Buona giornata,$/);
+  assert.match(componi(mail({ date: new Date(2026, 11, 10).getTime() }), 'Ok.', { tono: 'lei', ora: sera }), /Mi scuso per il ritardo/);
+  assert.match(consiglioOrario('lei', new Date(2026, 11, 16, 23, 5)), /domattina/);
+  assert.equal(consiglioOrario('amico', new Date(2026, 11, 16, 23)), '');
+  assert.deepEqual(altriDestinatari(mail({ to: 'Io <io@x.it>, Anna <anna@x.it>', cc: 'capo@x.it, mario@rossi.it' }), 'IO@x.it'), ['anna@x.it', 'capo@x.it']);
+});
+
+test('le mail automatiche non aspettano risposta', () => {
+  assert.equal(aspettaRisposta(mail({ fromEmail: 'noreply@enel.it', snippet: 'Puoi pagare online?' })), false);
+  assert.equal(aspettaRisposta(mail({ snippet: 'Puoi confermare?' })), true);
+});

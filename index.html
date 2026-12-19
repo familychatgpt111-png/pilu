@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Pilù · la tua posta in ordine</title>
+  <meta name="description" content="Pilù mette in ordine la tua Gmail: riassunto del giorno, mail importanti in cima, risposte pronte e cose da fare">
+  <meta name="theme-color" content="#fff8ef">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://accounts.google.com/gsi/client" async></script>
+</head>
+<body>
+  <div class="sfondo-vivo" aria-hidden="true"><i></i><i></i><i></i></div>
+
+  <!-- Benvenuto -->
+  <main id="accesso" class="accesso">
+    <div class="accesso-testo">
+      <p class="marchio"><img src="icon.svg" alt="" width="32" height="32">Pilù</p>
+      <h1>La tua posta, finalmente in ordine</h1>
+      <p class="sec grande">Pilù ti dice cosa è arrivato, chi aspetta una tua risposta e cosa scade oggi. Ti prepara le risposte con il tono giusto: tu le controlli e le invii.</p>
+      <ul class="punti">
+        <li data-icona="oggi">Riassunto della giornata</li>
+        <li data-icona="importanti">Mail importanti in cima</li>
+        <li data-icona="invia">Risposte formali o amichevoli</li>
+        <li data-icona="posta">Lavoro e personale insieme</li>
+      </ul>
+      <button id="accedi" class="primario grande">Accedi con Google</button>
+      <p id="errore" class="errore" role="alert"></p>
+      <p class="nota">Solo tua: le mail passano tra il tuo dispositivo e Google, senza server in mezzo. Nessun altro le vede, nemmeno chi usa Pilù sul suo telefono. La password la vede solo Google. <a href="privacy.html">Informativa privacy</a></p>
+    </div>
+    <figure class="piccio-scena">
+      <p id="fumettoBenvenuto" class="fumetto" aria-live="polite">Ciao, sono Pilù, il tuo postino</p>
+      <div class="piccio piccio-grande" data-piccio role="img" aria-label="Pilù, il piccione postino"></div>
+    </figure>
+  </main>
+
+  <div id="caricamento" class="caricamento" hidden>
+    <div class="piccio piccio-vola" data-piccio></div>
+    <p>Pilù sta ritirando la posta<span class="puntini"><i>.</i><i>.</i><i>.</i></span></p>
+  </div>
+
+  <!-- App -->
+  <div id="guscio" class="guscio" hidden>
+    <aside class="lato">
+      <div class="riga-marchio">
+        <span class="marchio"><img src="icon.svg" alt="" width="28" height="28"><span>Pilù</span></span>
+        <button id="aggiorna" class="icona-btn" data-icona="aggiorna" aria-label="Aggiorna la posta" title="Aggiorna"></button>
+      </div>
+      <nav id="conti" class="conti" aria-label="I tuoi account Gmail"></nav>
+      <nav class="schede" aria-label="Sezioni">
+        <button data-scheda="oggi" data-icona="oggi" aria-current="page"><span class="etichetta">Oggi</span><span class="conteggio" data-conteggio="oggi"></span></button>
+        <button data-scheda="posta" data-icona="posta"><span class="etichetta">Posta</span><span class="conteggio" data-conteggio="posta"></span></button>
+        <button data-scheda="dafare" data-icona="dafare"><span class="etichetta">Da fare</span><span class="conteggio" data-conteggio="dafare"></span></button>
+        <button data-scheda="impostazioni" data-icona="impostazioni"><span class="etichetta">Impostazioni</span></button>
+      </nav>
+    </aside>
+
+    <main class="contenuto">
+      <section id="oggi" class="pannello"></section>
+      <section id="posta" class="pannello" hidden></section>
+      <section id="dafare" class="pannello" hidden></section>
+      <section id="impostazioni" class="pannello" hidden></section>
+    </main>
+  </div>
+
+  <!-- Mail aperta: pannello a destra su PC, foglio dal basso sul telefono -->
+  <div id="velo" class="velo" hidden></div>
+  <aside id="lettore" class="lettore" aria-label="Mail aperta" hidden>
+    <div class="maniglia" aria-hidden="true"></div>
+    <div class="lettore-barra">
+      <button class="icona-btn" data-chiudi-lettore data-icona="chiudi" aria-label="Chiudi la mail"></button>
+      <span class="lettore-azioni"><button id="archivia" class="link" data-icona="archivia">Archivia</button><a id="apriGmail" class="link" target="_blank" rel="noopener" data-icona="esterno">Apri in Gmail</a></span>
+    </div>
+    <div id="lettoreContenuto" class="lettore-contenuto"></div>
+  </aside>
+
+  <dialog id="finestraBozza" aria-labelledby="bozzaTitolo">
+    <form method="dialog" class="bozza">
+      <h2 id="bozzaTitolo"></h2>
+      <p id="bozzaA" class="meta"></p>
+      <label id="bozzaCopia" class="copia" hidden><input id="bozzaTutti" type="checkbox"><span>Rispondi a tutti: metti in copia anche <b id="bozzaCopiaChi"></b></span></label>
+      <textarea id="bozzaTesto" rows="11" aria-label="Testo della risposta"></textarea>
+      <p id="bozzaConsiglio" class="consiglio" data-icona="luna" hidden><span></span></p>
+      <p id="bozzaNota" class="sec piccolo">Controlla il testo: puoi cambiarlo come vuoi prima di inviare.</p>
+      <div class="azioni">
+        <button value="annulla" class="link">Annulla</button>
+        <button id="bozzaInvia" value="invia" class="primario" data-icona="invia">Invia risposta</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="finestraPermessi" aria-labelledby="permessiTitolo">
+    <form method="dialog" class="bozza">
+      <h2 id="permessiTitolo">Permessi di Pilù</h2>
+      <p class="sec piccolo">Servono per funzionare bene. Decidi tu: puoi cambiarli quando vuoi.</p>
+      <ul id="permessiLista" class="permessi"></ul>
+      <div class="azioni"><button value="fatto" class="primario">Fatto</button></div>
+    </form>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
