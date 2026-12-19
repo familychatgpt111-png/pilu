@@ -138,12 +138,12 @@ function chiediAccesso(email = '') {
       if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...SCOPE.split(' '))) avviso('Mancano dei permessi: senza, non posso inviare risposte o archiviare');
       try {
         const p = await fetch(API + '/profile', { headers: { Authorization: `Bearer ${r.access_token}` } }).then((x) => x.json());
-        if (!p.emailAddress) throw new Error();
+        if (!p.emailAddress) throw new Error(p.error?.status === 'PERMISSION_DENIED' ? 'Hai tolto la spunta a un permesso: rientra e spunta tutto.' : (p.error?.message || ''));
         conti.set(p.emailAddress, { token: r.access_token, scade: Date.now() + (r.expires_in - 60) * 1000 });
         salvaConti([...elencoConti(), p.emailAddress]);
         attivo = p.emailAddress;
         avvia();
-      } catch { errore('Non riesco a leggere il tuo indirizzo Gmail. Riprova.'); }
+      } catch (e) { errore('Non riesco a leggere il tuo indirizzo Gmail. ' + (e.message || 'Riprova.')); }
     },
     error_callback: (e) => errore(e.type === 'popup_closed' ? 'Hai chiuso la finestra di Google prima di finire.'
       : e.type === 'popup_failed_to_open' ? `Il browser ha bloccato la finestra di Google. ${mobile ? 'Tocca Consenti sempre nel messaggio in basso' : 'Clicca l\'icona con la finestra barrata a destra dell\'indirizzo e scegli Consenti sempre'}, poi riprova.`
