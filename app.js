@@ -1,5 +1,6 @@
-import { GOOGLE_CLIENT_ID } from './config.js';
-import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=29';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID } from './config.js?v=30';
+import * as ms from './outlook.js?v=30';
+import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=30';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -45,6 +46,10 @@ const elencoConti = () => {
 const salvaConti = (l) => localStorage.setItem(CHIAVE_CONTI, JSON.stringify([...new Set(l)]));
 const tokenDi = (email) => { const c = conti.get(email); return c && c.scade > Date.now() ? c.token : null; };
 const tokenAttivo = () => tokenDi(attivo);
+// Account Outlook, Hotmail, Live o Microsoft 365 (gli altri sono Gmail).
+const èMs = (chi = attivo) => localStorage.getItem(`posta:${chi}:tipo`) === 'outlook';
+const nomePosta = (chi = attivo) => (èMs(chi) ? 'Outlook' : 'Gmail');
+const nomeServizio = (chi = attivo) => (èMs(chi) ? 'Microsoft' : 'Google');
 const trova = (id) => messaggi.find((x) => x.id === id) || ricerca?.risultati.find((x) => x.id === id) || fuoriPosto.find((x) => x.id === id) || attese.find((x) => x.id === id);
 
 if ('serviceWorker' in navigator) {
@@ -153,6 +158,7 @@ let client;
 function chiediAccesso(email = '') {
   $('errore').textContent = '';
   if (DEMO) return entraDemo(email);
+  if (email && èMs(email)) return accediMicrosoft(email);
   if (!window.google?.accounts?.oauth2) return errore('Google non risponde. Controlla la connessione e riprova.');
   if (GOOGLE_CLIENT_ID.startsWith('INSERISCI')) {
     $('errore').innerHTML = 'Pilù non è ancora collegata a Google: tra poco potrai entrare con la tua Gmail. Intanto puoi <a href="?demo">provarla con mail di esempio</a>.';
@@ -189,14 +195,71 @@ function chiediAccesso(email = '') {
 }
 function errore(t) { $('errore').textContent = t; if (!$('guscio').hidden) avviso(t); }
 // Per un account nuovo prima spiego l'avviso "app non verificata" di Google, poi apro l'accesso.
-function accediNuovo() { $('finestraGoogle').showModal(); }
+function accediNuovo() { $('finestraScegli').showModal(); }
+$('finestraScegli').onclick = (e) => {
+  const b = e.target.closest('[data-scegli]');
+  if (!b) return;
+  $('finestraScegli').close();
+  if (b.dataset.scegli === 'google') $('finestraGoogle').showModal();
+  else if (b.dataset.scegli === 'ms') accediMicrosoft(); // nello stesso tocco, così il browser non blocca la finestra
+};
+
+// ---------- Accesso con Microsoft (Outlook, Hotmail, Live, Microsoft 365) ----------
+// Finestra di Microsoft con PKCE: Pilù non vede la password e nel codice non c'è nessun segreto.
+async function accediMicrosoft(email = '') {
+  $('errore').textContent = '';
+  if (DEMO) return entraDemo(email || 'marco@esempio.it');
+  if (!MICROSOFT_CLIENT_ID) {
+    $('errore').innerHTML = 'L\'accesso con Outlook e Hotmail arriva tra poco. Intanto puoi <a href="?demo">provare Pilù con mail di esempio</a>.';
+    if (!$('guscio').hidden) avviso('L\'accesso con Outlook e Hotmail arriva tra poco');
+    return;
+  }
+  // La finestra si apre subito, nel tocco: dopo un'attesa il browser la bloccherebbe.
+  const finestra = open('about:blank', 'pilu-ms', mobile ? '' : 'popup,width=480,height=680');
+  if (!finestra) return errore(`Il browser ha bloccato la finestra di Microsoft. ${mobile ? 'Tocca Consenti sempre nel messaggio in basso' : 'Clicca l\'icona con la finestra barrata a destra dell\'indirizzo e scegli Consenti sempre'}, poi riprova.`);
+  try {
+    const verifica = ms.casuale(), stato = ms.casuale(), ritorno = new URL('ms.html', location.href).href;
+    finestra.location.href = `${ms.MS_LOGIN}/authorize?` + new URLSearchParams({
+      client_id: MICROSOFT_CLIENT_ID, response_type: 'code', response_mode: 'query', redirect_uri: ritorno, scope: ms.MS_SCOPE,
+      code_challenge: await ms.sfida(verifica), code_challenge_method: 'S256', state: stato,
+      ...(email ? { login_hint: email } : { prompt: 'select_account' }),
+    });
+    // ms.html (la pagina di ritorno) manda qui il risultato e si chiude.
+    const codice = await new Promise((ok, no) => {
+      const canale = new BroadcastChannel('pilu-ms');
+      const fine = (f, v) => { canale.close(); clearInterval(t); f(v); };
+      canale.onmessage = (e) => {
+        const p = new URLSearchParams(e.data);
+        if (p.get('state') !== stato) return;
+        if (p.get('code')) fine(ok, p.get('code'));
+        else fine(no, new Error(p.get('error') === 'access_denied' ? 'Hai annullato l\'accesso a Microsoft.' : 'Accesso non riuscito. Riprova.'));
+      };
+      const t = setInterval(() => { if (finestra.closed) { clearInterval(t); setTimeout(() => fine(no, new Error('Hai chiuso la finestra di Microsoft prima di finire.')), 1500); } }, 700);
+    });
+    const r = await fetch(`${ms.MS_LOGIN}/token`, { method: 'POST', body: new URLSearchParams({ client_id: MICROSOFT_CLIENT_ID, grant_type: 'authorization_code', code: codice, redirect_uri: ritorno, code_verifier: verifica, scope: ms.MS_SCOPE }) }).then((x) => x.json());
+    if (!r.access_token) throw new Error('Accesso non riuscito. Riprova.');
+    const io = await fetch(`${ms.GRAPH}?$select=mail,userPrincipalName`, { headers: { Authorization: `Bearer ${r.access_token}` } }).then((x) => x.json());
+    const indirizzo = (io.mail || io.userPrincipalName || '').toLowerCase();
+    if (!indirizzo.includes('@')) throw new Error('Non riesco a leggere il tuo indirizzo. Riprova.');
+    localStorage.setItem(`posta:${indirizzo}:tipo`, 'outlook');
+    conti.set(indirizzo, { token: r.access_token, scade: Date.now() + (r.expires_in - 60) * 1000 });
+    salvaAccesso(indirizzo, conti.get(indirizzo));
+    salvaConti([...elencoConti(), indirizzo]);
+    attivo = indirizzo;
+    avvia();
+  } catch (e) {
+    if (!finestra.closed) finestra.close();
+    errore(e instanceof TypeError ? 'Microsoft non risponde. Controlla la connessione e riprova.' : e.message);
+  }
+}
 $('finestraGoogle').onclick = (e) => {
   const b = e.target.closest('[data-google]');
   if (!b) return;
   $('finestraGoogle').close();
   if (b.dataset.google === 'si') chiediAccesso(); // nello stesso tocco, così il browser non blocca la finestra di Google
 };
-$('accedi').onclick = accediNuovo;
+$('accedi').onclick = () => $('finestraGoogle').showModal();
+$('accediMs').onclick = () => accediMicrosoft();
 
 // Chi è già entrato su questo dispositivo rientra con un tocco: Google riconosce l'account e non chiede di sceglierlo.
 // Quando l'accesso di Google è scaduto (dopo circa un'ora) basta un tocco: l'ultimo account usato è il primo.
@@ -204,7 +267,8 @@ function disegnaRientro() {
   const l = elencoConti();
   const accedi = $('accedi');
   accedi.disabled = false;
-  accedi.textContent = l.length ? 'Usa un altro account' : 'Accedi con Google';
+  accedi.textContent = l.length ? 'Usa un altro account Gmail' : 'Accedi con Google';
+  $('accediMs').textContent = l.length ? 'Usa un account Outlook o Hotmail' : 'Accedi con Outlook o Hotmail';
   accedi.className = l.length ? 'secondario grande' : 'primario grande';
   $('rientro').hidden = !l.length;
   const ultimo = localStorage.getItem(CHIAVE_ULTIMO);
@@ -246,15 +310,15 @@ function disegnaCollegamento() {
   b.hidden = !serve;
   if (!serve) return;
   const quando = leggi('elencoOra', 0);
-  b.querySelector('span').innerHTML = `<b>Collegamento a Google scaduto</b>${quando ? `Mail aggiornate alle ${esc(ora(quando))}` : 'Ricollega per vedere la posta'}`;
+  b.querySelector('span').innerHTML = `<b>Collegamento a ${nomeServizio()} scaduto</b>${quando ? `Mail aggiornate alle ${esc(ora(quando))}` : 'Ricollega per vedere la posta'}`;
 }
 setInterval(disegnaCollegamento, 30e3);
 
 // Scollega un account: toglie permesso, elenco e tutti i suoi dati da questo dispositivo.
 function scollega(email) {
-  if (!confirm(`Scollegare ${email} da questo telefono?\n\nLe sue mail restano su Gmail. Qui si cancellano firma, cose da fare e impostazioni di questo account.`)) return;
+  if (!confirm(`Scollegare ${email} da questo telefono?\n\nLe sue mail restano su ${nomePosta(email)}. Qui si cancellano firma, cose da fare e impostazioni di questo account.`)) return;
   const t = conti.get(email)?.token;
-  if (t && !DEMO) google.accounts.oauth2.revoke(t, () => {});
+  if (t && !DEMO && !èMs(email)) google.accounts.oauth2.revoke(t, () => {});
   conti.delete(email);
   togliAccesso(email);
   if (localStorage.getItem(CHIAVE_ULTIMO) === email) localStorage.removeItem(CHIAVE_ULTIMO);
@@ -280,31 +344,48 @@ function disegnaConti() {
   $('conti').querySelector('.attivo')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 }
 
-// ---------- Gmail ----------
+// ---------- Gmail (e Outlook, con gli stessi percorsi tradotti da outlook.js) ----------
 // opzioni.chi: l'account per cui si chiede (di solito quello attivo quando la richiesta è partita).
 async function gmail(percorso, opzioni = {}, tentativo = 0) {
   const { chi = attivo, ...richiesta } = opzioni;
   const t = tokenDi(chi);
   if (!t) throw new Error('scaduto');
-  const r = await fetch(API + percorso, { ...richiesta, headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' } });
+  const outlook = èMs(chi);
+  const headers = { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json', ...richiesta.headers };
+  // ImmutableId: in Outlook l'id di una mail resta lo stesso anche quando la archivi
+  if (outlook) headers.Prefer = ['IdType="ImmutableId"', richiesta.headers?.Prefer].filter(Boolean).join(', ');
+  const r = await fetch((outlook ? ms.GRAPH : API) + percorso, { ...richiesta, headers });
   // 429 = troppe richieste: aspetta (quanto dice Google, se lo dice) e riprova, fino a 5 volte
   if (r.status === 429 && tentativo < 5) {
     const attesa = Number(r.headers.get('Retry-After')) * 1000 || 1000 * 2 ** tentativo;
     await new Promise((ok) => setTimeout(ok, Math.min(attesa, 15000) + Math.random() * 400));
     return gmail(percorso, { ...richiesta, chi }, tentativo + 1);
   }
-  if (r.status === 429) throw new Error('Gmail chiede di rallentare: riprova tra un minuto');
+  if (r.status === 429) throw new Error(`${nomePosta(chi)} chiede di rallentare: riprova tra un minuto`);
   if (r.status === 401) { conti.delete(chi); togliAccesso(chi); throw new Error('scaduto'); }
-  if (r.status === 403) throw new Error('Google non dà il permesso: controlla la guida, sezione permessi');
-  if (!r.ok) throw new Error(`Gmail ha risposto con l'errore ${r.status}`);
-  return r.json();
+  if (r.status === 403) throw new Error(`${nomeServizio(chi)} non dà il permesso: controlla la guida, sezione permessi`);
+  if (!r.ok) throw new Error(`${nomePosta(chi)} ha risposto con l'errore ${r.status}`);
+  const testo = await r.text(); // Outlook risponde senza testo a invio e spostamenti
+  return testo ? JSON.parse(testo) : {};
 }
-const modifica = (id, cosa) => (DEMO ? Promise.resolve() : gmail(`/messages/${id}/modify`, { method: 'POST', body: JSON.stringify(cosa) }));
+const modifica = (id, cosa) => (DEMO ? Promise.resolve()
+  : èMs() ? Promise.all(ms.azioniGraph(id, cosa).map(([p, o]) => gmail(p, o)))
+  : gmail(`/messages/${id}/modify`, { method: 'POST', body: JSON.stringify(cosa) }));
+// Outlook: le cartelle Posta in arrivo, Inviata e Posta indesiderata servono per capire dove sta ogni mail.
+const cartelleMs = new Map();
+async function leggiMailMs(q, quante, chi) {
+  const percorso = ms.richiestaGraph(q, quante);
+  if (!percorso) return [];
+  if (!cartelleMs.has(chi)) cartelleMs.set(chi, Object.fromEntries(await Promise.all(['inbox', 'sentitems', 'junkemail'].map(async (c) => [c, (await gmail(`/mailFolders/${c}?$select=id`, { chi })).id]))));
+  const { value = [] } = await gmail(percorso, { chi });
+  return value.map((x) => { const m = ms.daGraph(x, chi.toLowerCase(), cartelleMs.get(chi)); return { ...m, snippet: pulisci(m.snippet), unsubscribe: linkDisiscrizione(m.unsubscribe) }; });
+}
 
 // List-Unsubscribe: "<https://...>, <mailto:...>". Meglio la pagina web; '' se non c'è.
 const linkDisiscrizione = (v = '') => { const l = [...v.matchAll(/<([^>]+)>/g)].map((x) => x[1]); return l.find((x) => x.startsWith('https://')) || l.find((x) => x.startsWith('mailto:')) || (v ? true : ''); };
 async function leggiMail(q, quante) {
   const chi = attivo, io = attivo.toLowerCase();
+  if (èMs(chi)) return leggiMailMs(q, quante, chi);
   const elenco = await gmail('/messages?' + new URLSearchParams({ q, maxResults: String(quante) }), { chi });
   const intestazioni = ['From', 'To', 'Cc', 'Subject', 'Date', 'List-Unsubscribe', 'Message-ID', 'Reply-To'].map((h) => `metadataHeaders=${h}`).join('&');
   // Gmail concede circa 250 "unità" al secondo per utente e ogni mail ne costa 5:
@@ -340,9 +421,10 @@ async function segnaRisposte(lista, chi = attivo) {
   const fili = new Set(lista.filter((m) => !m.lastFromMe).map((m) => m.threadId));
   if (!fili.size) return lista;
   try {
-    const inviate = await gmail('/messages?' + new URLSearchParams({ q: 'in:sent newer_than:30d', maxResults: '100' }), { chi });
-    const mie = (inviate.messages || []).filter((x) => fili.has(x.threadId));
     const mieDate = {}; // per ogni filo, quando hai scritto tu
+    if (èMs(chi)) (await leggiMailMs('in:sent newer_than:30d', 100, chi)).forEach((x) => fili.has(x.threadId) && (mieDate[x.threadId] ||= []).push(x.date));
+    const inviate = èMs(chi) ? {} : await gmail('/messages?' + new URLSearchParams({ q: 'in:sent newer_than:30d', maxResults: '100' }), { chi });
+    const mie = (inviate.messages || []).filter((x) => fili.has(x.threadId));
     for (let i = 0; i < mie.length; i += 5) {
       const [gruppo] = await Promise.all([Promise.all(mie.slice(i, i + 5).map((x) => gmail(`/messages/${x.id}?format=minimal`, { chi }))), new Promise((ok) => setTimeout(ok, 250))]);
       gruppo.forEach((x) => (mieDate[x.threadId] ||= []).push(Number(x.internalDate)));
@@ -368,6 +450,12 @@ function pulisci(t) {
 async function corpoMail(m) {
   if (corpi.has(m.id)) return corpi.get(m.id);
   if (DEMO) return m.corpo || m.snippet;
+  if (èMs()) {
+    const x = await gmail(`/messages/${m.id}?$select=body`, { headers: { Prefer: 'outlook.body-content-type="text"' } });
+    const testo = pulisci(x.body?.content || m.snippet);
+    corpi.set(m.id, testo);
+    return testo;
+  }
   const full = await gmail(`/messages/${m.id}?format=full`);
   const dec = (d) => new TextDecoder().decode(Uint8Array.from(atob(d.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)));
   let semplice = '', html = '';
@@ -549,7 +637,7 @@ const ora = (d) => {
 };
 const nome = (m) => m.from.split('<')[0].replace(/"/g, '').trim() || m.fromEmail;
 const faccia = (testo, grande = false) => `<span class="faccia" style="--c:${coloreDi(testo)}${grande ? ';width:48px;height:48px' : ''}" aria-hidden="true">${esc((testo.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase())}</span>`;
-const classeMotivo = (t) => (/già risposto|Gmail/.test(t) ? 'p-news' : /aspetta/.test(t) ? 'p-risposta' : t.includes('persona') ? 'p-persona' : /urgent|scade oggi|scritto/.test(t) ? 'p-urgente' : t.includes('risposta') ? 'p-risposta' : t.includes('newsletter') ? 'p-news' : '');
+const classeMotivo = (t) => (/già risposto|segnata come importante/.test(t) ? 'p-news' : /aspetta/.test(t) ? 'p-risposta' : t.includes('persona') ? 'p-persona' : /urgent|scade oggi|scritto/.test(t) ? 'p-urgente' : t.includes('risposta') ? 'p-risposta' : t.includes('newsletter') ? 'p-news' : '');
 const motivi = (m) => (m.motivi?.length ? `<p class="perche">${m.motivi.map((x) => `<span class="${classeMotivo(x)}">${esc(x.charAt(0).toUpperCase() + x.slice(1))}</span>`).join('')}</p>` : '');
 
 function riga(m, i, conMotivo) {
@@ -668,7 +756,7 @@ async function cerca(q) {
   try {
     const parole = q.toLowerCase().split(/\s+/);
     const soloQui = !DEMO && (!tokenAttivo() || !navigator.onLine); // senza Google cerco tra le mail salvate
-    if (soloQui) avviso(tokenAttivo() ? 'Senza connessione cerco solo tra le mail salvate' : 'Cerco tra le mail salvate. Per cercare in tutta Gmail ricollega Google', tokenAttivo() ? undefined : { etichetta: 'Ricollega', fn: () => chiediAccesso(attivo) });
+    if (soloQui) avviso(tokenAttivo() ? 'Senza connessione cerco solo tra le mail salvate' : `Cerco tra le mail salvate. Per cercare in tutta ${nomePosta()} ricollega ${nomeServizio()}`, tokenAttivo() ? undefined : { etichetta: 'Ricollega', fn: () => chiediAccesso(attivo) });
     const risultati = DEMO || soloQui
       ? messaggi.filter((m) => parole.every((p) => `${m.from} ${m.subject} ${m.snippet}`.toLowerCase().includes(p)))
       : await segnaRisposte(await leggiMail(q, 25), per);
@@ -714,7 +802,7 @@ function disegnaRisposte(m) {
   const colori = ['', 'rosa', 'menta'];
   const pronta = leggi('bozze', {})[m.id];
   box.innerHTML = `
-    ${pronta ? `<div class="bozza-auto"><div><b>Ho già preparato una risposta</b><span class="sec piccolo">È tra le bozze di Gmail. Controllala e inviala tu.</span></div><button class="primario" data-bozza-auto="${esc(m.id)}">Rivedi e invia</button></div>` : ''}
+    ${pronta ? `<div class="bozza-auto"><div><b>Ho già preparato una risposta</b><span class="sec piccolo">È tra le bozze di ${nomePosta()}. Controllala e inviala tu.</span></div><button class="primario" data-bozza-auto="${esc(m.id)}">Rivedi e invia</button></div>` : ''}
     <h3>${pronta ? 'Oppure rispondi in un altro modo' : 'Rispondi'}</h3>
     <p class="sec piccolo passo">1. Scegli il tono</p>
     <div class="toni" role="radiogroup" aria-label="Tono della risposta">${TONI.map(([k, t]) => `<button role="radio" aria-checked="${k === tono}" data-tono="${k}">${t}</button>`).join('')}</div>
@@ -747,7 +835,8 @@ async function apriMail(id, da) {
     <div class="rispondi-box" id="risposte"></div>`;
   disegnaRisposte(m);
   disegnaInBreve(m, m.corpo || m.snippet);
-  $('apriGmail').href = `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(attivo)}#all/${encodeURIComponent(m.threadId)}`;
+  $('apriGmail').href = èMs() ? m.link || 'https://outlook.live.com/mail/' : `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(attivo)}#all/${encodeURIComponent(m.threadId)}`;
+  $('apriGmail').lastChild.textContent = `Apri in ${nomePosta()}`;
   $('archivia').dataset.archivia = id;
   $('archivia').hidden = !m.labels.includes('INBOX');
   const l = $('lettore');
@@ -862,7 +951,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('finestraBozza
 // Azioni che cambiano Gmail: con l'accesso scaduto chiedo di ricollegarsi invece di fallire.
 function serveAccesso() {
   if (DEMO || tokenAttivo()) return false;
-  avviso('Per farlo ricollega Google', { etichetta: 'Ricollega', fn: () => chiediAccesso(attivo) });
+  avviso(`Per farlo ricollega ${nomeServizio()}`, { etichetta: 'Ricollega', fn: () => chiediAccesso(attivo) });
   return true;
 }
 function archivia(id) {
@@ -880,7 +969,7 @@ function archivia(id) {
   messaggi = via(messaggi);
   if (ricerca) ricerca.risultati = via(ricerca.risultati);
   disegna();
-  modifica(id, { removeLabelIds: ['INBOX'] }).catch(() => { rimetti(); avviso('Archiviazione non riuscita su Gmail: la mail è tornata al suo posto'); });
+  modifica(id, { removeLabelIds: ['INBOX'] }).catch(() => { rimetti(); avviso(`Archiviazione non riuscita su ${nomePosta()}: la mail è tornata al suo posto`); });
   avviso('Mail archiviata', { etichetta: 'Annulla', fn: () => {
     rimetti();
     modifica(id, { addLabelIds: ['INBOX'] }).catch(() => {});
@@ -1032,8 +1121,14 @@ async function cercaAttese() {
       }).slice(0, 8);
       trovate = [];
       for (const m of candidate) {
-        const [filo] = await Promise.all([gmail(`/threads/${m.threadId}?format=minimal`, { chi: per }), new Promise((ok) => setTimeout(ok, 120))]);
-        const ultimo = (filo.messages || []).reduce((x, y) => (Number(y.internalDate) > Number(x.internalDate) ? y : x));
+        const [filo] = await Promise.all([
+          èMs(per) ? gmail(`/messages?$filter=${encodeURIComponent(`conversationId eq '${m.threadId}'`)}&$select=from,receivedDateTime&$top=50`, { chi: per })
+            .then((r) => ({ messages: (r.value || []).map((x) => ({ internalDate: Date.parse(x.receivedDateTime), labelIds: x.from?.emailAddress?.address?.toLowerCase() === io ? ['SENT'] : [] })) }))
+            : gmail(`/threads/${m.threadId}?format=minimal`, { chi: per }),
+          new Promise((ok) => setTimeout(ok, 120)),
+        ]);
+        if (!filo.messages?.length) continue;
+        const ultimo = filo.messages.reduce((x, y) => (Number(y.internalDate) > Number(x.internalDate) ? y : x));
         if (ultimo.labelIds?.includes('SENT')) trovate.push(m);
       }
     }
@@ -1164,12 +1259,12 @@ function rimettiInPosta(id) {
   mail.labels = [...new Set([...mail.labels.filter((x) => x !== 'SPAM'), 'INBOX'])];
   messaggi.push(mail);
   disegna();
-  avviso(dove === 'spam' ? 'Rimessa in Posta in arrivo: Gmail imparerà che non è spam' : 'Rimessa in Posta in arrivo');
+  avviso(dove === 'spam' ? `Rimessa in Posta in arrivo: ${nomePosta()} imparerà che non è spam` : 'Rimessa in Posta in arrivo');
   modifica(id, { addLabelIds: ['INBOX'], removeLabelIds: dove === 'spam' ? ['SPAM'] : [] }).catch(() => {
     messaggi = messaggi.filter((x) => x.id !== id);
     fuoriPosto.push(m);
     disegna();
-    avviso('Non sono riuscito a spostarla su Gmail: riprova');
+    avviso(`Non sono riuscito a spostarla su ${nomePosta()}: riprova`);
   });
 }
 function ignoraFuoriPosto(id) {
@@ -1246,7 +1341,7 @@ function disegnaImpostazioni() {
 
     <h2 class="sezione">I tuoi account</h2>
     <div class="lista">${elencoConti().map((e, i) => `<div class="persona" style="--i:${i}">${faccia(e)}<span>${esc(e)}${e === attivo ? ' <em class="in-uso">in uso</em>' : ''}</span><button class="link" data-scollega="${esc(e)}">Scollega</button></div>`).join('')}
-      <div class="persona"><button class="secondario" data-aggiungi="1">${icona('piu')}Aggiungi un altro account Gmail</button></div></div>
+      <div class="persona"><button class="secondario" data-aggiungi="1">${icona('piu')}Aggiungi un altro account</button></div></div>
 
     <h2 class="sezione">Aiuto</h2>
     <div class="lista"><div class="persona"><span>Come si usa Pilù, in poche righe</span><button class="secondario" data-guida="1">Apri la guida</button></div></div>
@@ -1257,15 +1352,15 @@ function disegnaImpostazioni() {
     <h2 class="sezione">Risposta automatica</h2>
     <label class="interruttore">
       <input type="checkbox" id="autoRisposta" ${leggi('auto', false) ? 'checked' : ''}><span class="levetta" aria-hidden="true"></span>
-      <span><b>Prepara le risposte in bozza</b><span class="sec piccolo">Quando arriva una mail che aspetta una risposta, scrivo la bozza in Gmail con il tono giusto e ti avviso con una notifica. Non invio mai niente da solo: controlli e invii tu.</span></span>
+      <span><b>Prepara le risposte in bozza</b><span class="sec piccolo">Quando arriva una mail che aspetta una risposta, scrivo la bozza in ${nomePosta()} con il tono giusto e ti avviso con una notifica. Non invio mai niente da solo: controlli e invii tu.</span></span>
     </label>
-    <p class="nota" style="margin-top:8px">Funziona mentre Pilù è aperta, anche in secondo piano. L'accesso a Google dura circa un'ora: quando scade ti avviso e la riattivi con un tocco.</p>
+    <p class="nota" style="margin-top:8px">Funziona mentre Pilù è aperta, anche in secondo piano. L'accesso a ${nomeServizio()} dura circa un'ora: quando scade ti avviso e la riattivi con un tocco.</p>
 
     <h2 class="sezione">La tua firma <span class="quanti">per ${esc(attivo)}</span></h2>
     <form id="formFirma" class="riga-form colonna">
       <textarea id="firma" rows="3" aria-label="Firma" placeholder="${esc(mioNome())}">${esc(leggi('firma', ''))}</textarea>
       <div class="firma-scelte">
-        <button type="button" class="secondario" data-firma-gmail="1">${icona('posta')}Usa la firma di Gmail</button>
+        ${èMs() ? '' : `<button type="button" class="secondario" data-firma-gmail="1">${icona('posta')}Usa la firma di Gmail</button>`}
         <label class="secondario">${icona('immagine')}${leggi('firmaImg', null) ? 'Cambia immagine' : 'Aggiungi immagine o logo'}<input id="firmaFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden></label>
       </div>
       ${anteprimaFirma()}
@@ -1282,7 +1377,7 @@ function disegnaImpostazioni() {
       : vuoto('Nessuna persona ancora', 'Per esempio il tuo capo, un cliente importante, la scuola', 'persone')}
 
     <h2 class="sezione">Privacy</h2>
-    ${vuoto('La tua posta è solo tua', 'Pilù non ha un server: le mail passano solo tra questo dispositivo e Google. Chi usa Pilù sul suo telefono vede solo i suoi account, mai i tuoi. Se scolleghi un account, cancello da qui anche i suoi dati.', 'lucchetto')}
+    ${vuoto('La tua posta è solo tua', 'Pilù non ha un server: le mail passano solo tra questo dispositivo e Google o Microsoft. Chi usa Pilù sul suo telefono vede solo i suoi account, mai i tuoi. Se scolleghi un account, cancello da qui anche i suoi dati.', 'lucchetto')}
     <p style="margin-top:12px"><a class="link" href="privacy.html" style="padding-left:0">Leggi l'informativa privacy completa</a></p>`;
 }
 
@@ -1312,7 +1407,7 @@ async function controllaNuove() {
   if (!leggi('auto', false)) return clearInterval(timerAuto);
   if (!DEMO && !tokenAttivo()) {
     clearInterval(timerAuto);
-    return notifica('Risposta automatica in pausa', 'L\'accesso a Google è scaduto. Apri Pilù e tocca Ricollega per riattivarla.', 'pausa');
+    return notifica('Risposta automatica in pausa', `L'accesso a ${nomeServizio()} è scaduto. Apri Pilù e tocca Ricollega per riattivarla.`, 'pausa');
   }
   try {
     if (DEMO) demoArrivata = true;
@@ -1344,7 +1439,8 @@ async function preparaBozza(m) {
   const testo = suggerimenti(m, { tono, mioNome: mioNome() })[0]?.testo;
   if (!testo) return;
   const cc = altriDestinatari(m, attivo);
-  const id = DEMO ? 'prova' : (await gmail('/drafts', { method: 'POST', body: JSON.stringify({ message: { raw: mailGrezza(m, testo, cc), threadId: m.threadId } }) })).id;
+  const id = DEMO ? 'prova' : èMs() ? (await gmail('/messages', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: ms.mimePerGraph(mailGrezza(m, testo, cc)) })).id
+    : (await gmail('/drafts', { method: 'POST', body: JSON.stringify({ message: { raw: mailGrezza(m, testo, cc), threadId: m.threadId } }) })).id;
   salva('bozze', { ...leggi('bozze', {}), [m.id]: { id, testo } });
   disegna();
   notifica(`Risposta pronta per ${nome(m)}`, `"${m.subject}": l'ho messa in bozza. Controllala e inviala tu.`, m.id);
@@ -1441,7 +1537,7 @@ function disegnaPermessi() {
   const pn = passiNotifiche();
   const gmailOk = DEMO || !!tokenAttivo();
   $('permessiLista').innerHTML = [
-    voce('gmail', 'lucchetto', 'Accesso a Gmail', 'Per leggere le mail, preparare le bozze e inviare solo le risposte che confermi tu', gmailOk,
+    voce('gmail', 'lucchetto', `Accesso a ${nomePosta()}`, 'Per leggere le mail, preparare le bozze e inviare solo le risposte che confermi tu', gmailOk,
       `<button type="button" class="primario" data-aggiungi="1">Accedi</button>`),
     voce('notifiche', 'campanella', 'Notifiche', 'Ti avviso quando preparo una risposta in bozza o quando l\'accesso scade',
       n === 'granted',
@@ -1533,19 +1629,22 @@ $('finestraBozza').onclose = async () => {
   const cc = $('bozzaTutti').checked ? copiaPossibile : [];
   const sospendi = () => { inSospeso = { id: m.id, testo, tutti: $('bozzaTutti').checked, conto: attivo }; chiediAccesso(attivo); };
   // Accesso già scaduto: prima si rientra (nello stesso tocco di Invia), poi la risposta si riapre con il testo.
-  if (!DEMO && !tokenAttivo()) { avviso('L\'accesso a Google è scaduto: rientra, poi premi di nuovo Invia'); return sospendi(); }
+  if (!DEMO && !tokenAttivo()) { avviso(`L'accesso a ${nomeServizio()} è scaduto: rientra, poi premi di nuovo Invia`); return sospendi(); }
   const b = $('bozzaInvia').getBoundingClientRect();
   if (DEMO) { togliBozza(m.id); cuori(b.left + b.width / 2, b.top); return avviso(`Prova: la risposta non è partita davvero${cc.length ? ` (in copia: ${cc.length})` : ''}`); }
   try {
     const raw = mailGrezza(m, testo, cc), pronta = leggi('bozze', {})[m.id];
     // Se c'è la bozza automatica, si invia quella (con il testo aggiornato), così non resta un doppione in Gmail.
-    if (pronta) await gmail('/drafts/send', { method: 'POST', body: JSON.stringify({ id: pronta.id, message: { raw, threadId: m.threadId } }) });
+    if (èMs()) { // Outlook: la vecchia bozza si toglie e parte la mail con il testo aggiornato
+      if (pronta) await gmail(`/messages/${pronta.id}`, { method: 'DELETE' }).catch(() => {});
+      await gmail('/sendMail', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: ms.mimePerGraph(raw) });
+    } else if (pronta) await gmail('/drafts/send', { method: 'POST', body: JSON.stringify({ id: pronta.id, message: { raw, threadId: m.threadId } }) });
     else await gmail('/messages/send', { method: 'POST', body: JSON.stringify({ raw, threadId: m.threadId }) });
     togliBozza(m.id);
     cuori(innerWidth / 2, innerHeight / 2);
     avviso(`Risposta inviata a ${nome(m)}${cc.length ? ` e a ${cc.length} in copia` : ''}`);
   } catch (e) {
-    if (e.message === 'scaduto') { avviso('L\'accesso a Google è scaduto: la risposta non è partita. Rientra e premi di nuovo Invia'); return sospendi(); }
+    if (e.message === 'scaduto') { avviso(`L'accesso a ${nomeServizio()} è scaduto: la risposta non è partita. Rientra e premi di nuovo Invia`); return sospendi(); }
     avviso('Invio non riuscito, riprova');
     $('bozzaTesto').value = testo;
     mostraBozza();
@@ -1653,6 +1752,7 @@ function coriandoli(x, y) {
 function entraDemo(email) {
   const finti = ['m.rossi@lavoro-esempio.it', 'marco@esempio.it'];
   const e = email || finti.find((x) => !conti.has(x)) || finti[0];
+  localStorage.setItem('posta:marco@esempio.it:tipo', 'outlook');
   conti.set(e, { token: 'prova', scade: Infinity });
   salvaConti([...elencoConti(), e]);
   attivo = e;

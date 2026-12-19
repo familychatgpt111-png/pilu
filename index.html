@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Pilù · la tua posta in ordine</title>
-  <meta name="description" content="Pilù mette in ordine la tua Gmail: riassunto del giorno, mail importanti in cima, risposte pronte e cose da fare">
+  <meta name="description" content="Pilù mette in ordine la tua posta, Gmail o Outlook: riassunto del giorno, mail importanti in cima, risposte pronte e cose da fare">
   <meta name="theme-color" content="#fff8ef">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="style.css?v=29">
+  <link rel="stylesheet" href="style.css?v=30">
   <script src="https://accounts.google.com/gsi/client" async></script>
 </head>
 <body>
@@ -29,8 +29,9 @@
       </ul>
       <div id="rientro" class="rientro" hidden></div>
       <button id="accedi" class="primario grande">Accedi con Google</button>
+      <button id="accediMs" class="secondario grande">Accedi con Outlook o Hotmail</button>
       <p id="errore" class="errore" role="alert"></p>
-      <p class="nota">Solo tua: le mail passano tra il tuo dispositivo e Google, senza server in mezzo. Nessun altro le vede, nemmeno chi usa Pilù sul suo telefono. La password la vede solo Google. <a href="privacy.html">Informativa privacy</a></p>
+      <p class="nota">Solo tua: le mail passano tra il tuo dispositivo e Google o Microsoft, senza server in mezzo. Nessun altro le vede, nemmeno chi usa Pilù sul suo telefono. La password non la vede Pilù. <a href="privacy.html">Informativa privacy</a></p>
     </div>
     <figure class="piccio-scena">
       <p id="fumettoBenvenuto" class="fumetto" aria-live="polite">Ciao, sono Pilù, il tuo postino</p>
@@ -61,7 +62,7 @@
         <span class="marchio"><img src="icon.svg" alt="" width="28" height="28"><span>Pilù</span></span>
         <button id="aggiorna" class="icona-btn" data-icona="aggiorna" aria-label="Aggiorna la posta" title="Aggiorna"></button>
       </div>
-      <nav id="conti" class="conti" aria-label="I tuoi account Gmail"></nav>
+      <nav id="conti" class="conti" aria-label="I tuoi account"></nav>
       <nav class="schede" aria-label="Sezioni">
         <button data-scheda="oggi" data-icona="oggi" aria-current="page"><span class="etichetta">Oggi</span><span class="conteggio" data-conteggio="oggi"></span></button>
         <button data-scheda="posta" data-icona="posta"><span class="etichetta">Posta</span><span class="conteggio" data-conteggio="posta"></span></button>
@@ -133,6 +134,17 @@
     </form>
   </dialog>
 
+  <dialog id="finestraScegli" aria-labelledby="scegliTitolo">
+    <div class="bozza">
+      <h2 id="scegliTitolo">Che posta vuoi aggiungere?</h2>
+      <div class="scegli-posta">
+        <button type="button" class="secondario grande" data-scegli="google">Gmail</button>
+        <button type="button" class="secondario grande" data-scegli="ms">Outlook, Hotmail o Live</button>
+      </div>
+      <div class="azioni"><button type="button" class="secondario" data-scegli="no">Annulla</button></div>
+    </div>
+  </dialog>
+
   <dialog id="finestraGoogle" aria-labelledby="googleTitolo">
     <div class="bozza">
       <h2 id="googleTitolo">Prima di entrare</h2>
@@ -143,6 +155,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=29"></script>
+  <script type="module" src="app.js?v=30"></script>
 </body>
 </html>

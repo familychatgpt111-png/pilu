@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<html lang="it">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Pilù</title></head>
+<body style="font:16px/1.5 system-ui,sans-serif;padding:32px;color:#2b2b33">
+  <p>Fatto. Torna su Pilù.</p>
+  <!-- Pagina di ritorno dall'accesso Microsoft: passa il codice a Pilù (stesso sito) e si chiude. -->
+  <script>new BroadcastChannel('pilu-ms').postMessage(location.search); history.replaceState(null, '', location.pathname); setTimeout(() => close(), 300);</script>
+</body>
+</html>

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Informativa privacy · Pilù</title>
-  <meta name="description" content="Come Pilù tratta i tuoi dati: le mail restano tra il tuo dispositivo e Google, senza server in mezzo">
+  <meta name="description" content="Come Pilù tratta i tuoi dati: le mail restano tra il tuo dispositivo e Google o Microsoft, senza server in mezzo">
   <meta name="theme-color" content="#fff8ef">
   <link rel="icon" href="icon.svg">
   <link rel="stylesheet" href="style.css">
@@ -19,10 +19,10 @@
     <section class="in-breve">
       <h2>In breve</h2>
       <ul>
-        <li>Pilù non ha un server: le tue mail passano solo tra il tuo dispositivo e Google.</li>
+        <li>Pilù non ha un server: le tue mail passano solo tra il tuo dispositivo e Google (Gmail) o Microsoft (Outlook, Hotmail, Live).</li>
         <li>Nessuno, nemmeno chi ha creato Pilù, può leggere la tua posta.</li>
         <li>Pilù non vende dati, non mostra pubblicità, non usa cookie propri e non usa strumenti di statistica.</li>
-        <li>Puoi togliere l'accesso in ogni momento, dall'app o dal tuo account Google.</li>
+        <li>Puoi togliere l'accesso in ogni momento, dall'app o dal tuo account Google o Microsoft.</li>
       </ul>
     </section>
 
@@ -33,6 +33,8 @@
     <h2>2. Quali dati usa Pilù</h2>
     <h3>Il tuo account Google</h3>
     <p>Quando premi "Accedi con Google", l'accesso avviene sulle pagine di Google. Pilù non vede e non riceve mai la tua password. Riceve da Google il tuo indirizzo email e un codice di accesso temporaneo (token).</p>
+    <h3>Il tuo account Microsoft (Outlook, Hotmail, Live)</h3>
+    <p>Quando premi "Accedi con Outlook o Hotmail", l'accesso avviene sulle pagine di Microsoft. Pilù non vede e non riceve mai la tua password. Riceve da Microsoft il tuo indirizzo email e un codice di accesso temporaneo (token). Con il tuo permesso (<code>Mail.ReadWrite</code>, <code>Mail.Send</code>, <code>User.Read</code>) Pilù legge le mail tramite Microsoft Graph, le segna come lette, le sposta in Archivio o in Posta in arrivo quando lo chiedi tu, crea le bozze se attivi la risposta automatica e invia solo le risposte che confermi. Pilù non elimina mai le tue mail, tranne la bozza che lei stessa ha preparato quando invii la risposta al suo posto.</p>
     <h3>Le tue mail</h3>
     <p>Con il tuo permesso, Pilù legge tramite le API di Gmail le mail della tua casella: mittente, destinatari, persone in copia, oggetto, data, etichette (per esempio "non letta") e testo. Questi dati vengono elaborati solo all'interno del tuo dispositivo, per mostrarteli in ordine. Non vengono inviati a server di Pilù, che non esistono, né a terzi.</p>
     <h3>Dati salvati sul tuo dispositivo</h3>
@@ -79,9 +81,10 @@
     <h2>6. Chi riceve i dati</h2>
     <ul>
       <li><b>Google</b>, che gestisce il tuo account e la tua casella Gmail. Google tratta i dati secondo la sua <a href="https://policies.google.com/privacy?hl=it" target="_blank" rel="noopener">informativa sulla privacy</a>.</li>
+      <li><b>Microsoft</b>, se usi un account Outlook, Hotmail, Live o Microsoft 365. Microsoft tratta i dati secondo la sua <a href="https://privacy.microsoft.com/it-it/privacystatement" target="_blank" rel="noopener">informativa sulla privacy</a>.</li>
       <li><b>GitHub</b>, che ospita i file dell'app e può ricevere i dati tecnici delle visite descritti al punto 2, secondo la sua <a href="https://docs.github.com/it/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">informativa sulla privacy</a>.</li>
     </ul>
-    <p>Google e GitHub hanno sede negli Stati Uniti e possono trattare dati fuori dall'Unione Europea. Entrambi dichiarano di aderire all'EU-U.S. Data Privacy Framework e di usare le garanzie previste dal GDPR per questi trasferimenti. Il titolare di Pilù non riceve e non conserva le tue mail.</p>
+    <p>Google, Microsoft e GitHub hanno sede negli Stati Uniti e possono trattare dati fuori dall'Unione Europea. Dichiarano di aderire all'EU-U.S. Data Privacy Framework e di usare le garanzie previste dal GDPR per questi trasferimenti. Il titolare di Pilù non riceve e non conserva le tue mail.</p>
 
     <h2>7. Per quanto tempo</h2>
     <ul>
@@ -91,7 +94,7 @@
     </ul>
 
     <h2>8. Sicurezza</h2>
-    <p>L'app funziona solo tramite connessione cifrata (HTTPS) e comunica direttamente con Google. Le mail vengono mostrate come testo semplice, senza eseguire codice contenuto nelle mail. Se usi un computer condiviso con altre persone, ti consigliamo di usare un profilo del browser solo tuo e di scollegare gli account quando hai finito.</p>
+    <p>L'app funziona solo tramite connessione cifrata (HTTPS) e comunica direttamente con Google o Microsoft. Le mail vengono mostrate come testo semplice, senza eseguire codice contenuto nelle mail. Se usi un computer condiviso con altre persone, ti consigliamo di usare un profilo del browser solo tuo e di scollegare gli account quando hai finito.</p>
 
     <h2>9. Dati di altre persone</h2>
     <p>Le mail che ricevi contengono dati di altre persone, come nomi e indirizzi dei mittenti. Pilù li tratta solo per mostrarteli e per aiutarti a rispondere, con le stesse regole descritte qui.</p>

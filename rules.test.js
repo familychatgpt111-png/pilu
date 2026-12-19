@@ -166,3 +166,11 @@ test('come rispondi', async () => {
   assert.equal(e.livello, 'Molto bravo');
   assert.equal(efficienza([]).chiedevano, 0);
 });
+
+test('scadenza con giorno e mese: vale la data', async () => {
+  const { trovaScadenza } = await import('./rules.js');
+  const oggi = new Date(2026, 11, 19);
+  assert.equal(trovaScadenza({ subject: '', snippet: 'mandami il preventivo entro venerdì 8 gennaio' }, oggi).getTime(), new Date(2027, 0, 8).getTime());
+  assert.equal(trovaScadenza({ subject: '', snippet: 'scade il 22 dicembre' }, oggi).getTime(), new Date(2026, 11, 22).getTime());
+  assert.equal(trovaScadenza({ subject: '', snippet: 'entro venerdì' }, oggi).getTime(), new Date(2026, 11, 25).getTime());
+});

@@ -16,6 +16,13 @@ export function trovaScadenza(m, oggi = new Date()) {
   const base = giorno(oggi);
   if (/\b(oggi|stasera|entro le ore|today|tonight)\b/.test(t)) return base;
   if (/\b(domani|tomorrow)\b/.test(t)) return new Date(base.getTime() + 864e5);
+  // "entro venerdì 8 gennaio", "scade il 3 marzo": vale la data, non il prossimo venerdì
+  const dm = t.match(/\b(?:entro|per|il|deadline|scade|scadenza)\s+(?:il\s+)?(?:(?:domenica|lunedì|martedì|mercoledì|giovedì|venerdì|sabato)\s+)?(\d{1,2})\s+(gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)/);
+  if (dm) {
+    const data = new Date(base.getFullYear(), MESI.indexOf(dm[2]), Number(dm[1]));
+    if (data < base) data.setFullYear(data.getFullYear() + 1);
+    return data;
+  }
   const g = t.match(/\b(?:entro|per|il|deadline)\s+(?:il\s+)?(domenica|lunedì|martedì|mercoledì|giovedì|venerdì|sabato)/);
   if (g) {
     let diff = (GIORNI.indexOf(g[1]) - base.getDay() + 7) % 7;
@@ -56,7 +63,7 @@ export function priorita(m, importanti = [], oggi = new Date()) {
   // la parola urgente si mostra solo se non dice la stessa cosa della scadenza
   if (parola) { punti += 3; if (!(scad && /scad|entro/.test(parola))) motivi.unshift(`c'è scritto "${parola}"`); }
   if (m.labels.includes('STARRED')) { punti += 2; motivi.push('con stella'); }
-  if (m.labels.includes('IMPORTANT')) { punti += 1; motivi.push('Gmail la segna importante'); }
+  if (m.labels.includes('IMPORTANT')) { punti += 1; motivi.push('segnata come importante'); }
   if (aspettaRisposta(m)) {
     const giorni = giorniDa(m, oggi);
     punti += 2 + Math.min(giorni, 3); // più aspetta, più sale

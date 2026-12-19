@@ -569,6 +569,8 @@ dialog::backdrop { background: rgba(30, 27, 58, 0.35); backdrop-filter: blur(3px
 .rientra b { font-weight: 600; }
 .rientra .pallino { flex-shrink: 0; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: #fff; color: var(--c, var(--accento-scuro)); font-weight: 700; font-size: 15px; }
 .secondario.grande { padding: 14px 24px; font-size: 16px; border-radius: 16px; }
+#accediMs { margin-left: 8px; }
+.scegli-posta { display: grid; gap: 10px; margin: 16px 0 4px; }
 
 /* ---------- Telefono: l'accesso sta tutto in una schermata, senza scorrere ---------- */
 @media (max-width: 1023px) {
@@ -587,6 +589,7 @@ dialog::backdrop { background: rgba(30, 27, 58, 0.35); backdrop-filter: blur(3px
   .punti li .ico { width: 28px; height: 28px; padding: 5px; border-radius: 8px; flex-shrink: 0; }
   .rientro { order: 5; max-width: none; }
   #accedi { order: 6; width: 100%; }
+  #accediMs { order: 6; width: 100%; margin: 8px 0 0; }
   .accesso .errore { order: 7; min-height: 0; margin-top: 6px; font-size: 14px; }
   .accesso .errore:empty { display: none; }
   .accesso .nota { order: 8; font-size: 12px; line-height: 1.4; margin-top: 10px; }
