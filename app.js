@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=38';
-import * as ms from './outlook.js?v=38';
-import * as ai from './gemini.js?v=38';
-import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=38';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=39';
+import * as ms from './outlook.js?v=39';
+import * as ai from './gemini.js?v=39';
+import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=39';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -1478,7 +1478,9 @@ async function preparaBozza(m) {
   let corpo = '';
   try { corpo = await corpoMail(m); } catch { /* basta l'anteprima */ }
   const tono = registro(m, corpo);
-  const testo = suggerimenti(m, { tono, mioNome: mioNome() })[0]?.testo;
+  await chiediAI(m, corpo || m.snippet); // con Gemini la bozza risponde davvero a quello che chiedono
+  const suMisura = aiDi(m.id)?.risposta;
+  const testo = suMisura ? componi(m, suMisura, { tono, mioNome: mioNome() }) : suggerimenti(m, { tono, mioNome: mioNome() })[0]?.testo;
   if (!testo) return;
   const cc = altriDestinatari(m, attivo);
   const id = DEMO ? 'prova' : èMs() ? (await gmail('/messages', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: ms.mimePerGraph(mailGrezza(m, testo, cc)) })).id
