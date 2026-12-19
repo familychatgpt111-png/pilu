@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=41';
-import * as ms from './outlook.js?v=41';
-import * as ai from './gemini.js?v=41';
-import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=41';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=42';
+import * as ms from './outlook.js?v=42';
+import * as ai from './gemini.js?v=42';
+import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=42';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -702,7 +702,7 @@ const mioNome = () => leggi('firma', '').trim() || partiNome().map((x) => (x.len
 
 function frasePilu(r, nuove) {
   const h = new Date().getHours();
-  const ciao = `${h < 12 ? 'Buongiorno' : h < 18 ? 'Buon pomeriggio' : 'Buonasera'}${primoNome() ? ', ' + primoNome() : ''}.`;
+  const ciao = `${h >= 5 && h < 12 ? 'Buongiorno' : h >= 12 && h < 18 ? 'Buon pomeriggio' : 'Buonasera'}${primoNome() ? ', ' + primoNome() : ''}.`;
   if (!DEMO && !tokenAttivo() && !messaggi.length) return `${ciao} Tocca Ricollega qui sopra e ti mostro la posta`;
   if (fuoriPosto.length) return `${ciao} ${fuoriPosto.length === 1 ? 'Una mail che ti serve è finita fuori posto' : `${fuoriPosto.length} mail che ti servono sono finite fuori posto`}: ${fuoriPosto.length === 1 ? "te l'ho messa" : 'te le ho messe'} qui sotto`;
   if (!messaggi.length) return `${ciao} Questa settimana non è arrivato niente. Tutto tranquillo`;
@@ -842,7 +842,7 @@ async function apriMail(id, da) {
   const copia = altriDestinatari(m, attivo);
   const fuori = fuoriPosto.find((x) => x.id === id);
   $('lettoreContenuto').innerHTML = `
-    ${fuori ? `<div class="fuori-mail lettore-fuori"><p class="fuori-titolo">${icona('avviso')}${fuori.dove === 'spam' ? 'È nello spam, ma ti serve' : 'Non è in Posta in arrivo, ma ti serve'}</p><p class="fuori-perche">${esc(fuori.perche.charAt(0).toUpperCase() + fuori.perche.slice(1))}</p><div class="fuori-azioni"><button class="primario" data-rimetti="${esc(id)}">Rimettila in Posta</button></div></div>` : ''}
+    ${fuori ? `<div class="fuori-mail lettore-fuori"><p class="fuori-titolo">${icona('avviso')}${fuori.dove === 'spam' ? `È ${nelloSpam()}, ma ti serve` : 'Non è in Posta in arrivo, ma ti serve'}</p><p class="fuori-perche">${esc(fuori.perche.charAt(0).toUpperCase() + fuori.perche.slice(1))}</p><div class="fuori-azioni"><button class="primario" data-rimetti="${esc(id)}">Rimettila in Posta</button></div></div>` : ''}
     ${motivi(m)}
     <h2 class="lettore-oggetto">${esc(m.subject || '(senza oggetto)')}</h2>
     <div class="mittente">${faccia(nome(m), true)}<div><b>${esc(nome(m))}</b><span class="meta">${esc(m.fromEmail)} · ${esc(quando)}</span>${copia.length ? `<span class="meta">In copia anche: ${esc(copia.join(', '))}</span>` : ''}</div></div>
@@ -1243,6 +1243,7 @@ function demoAttese() {
 }
 
 // ---------- Mail finite nello spam o fuori da Posta in arrivo, ma che servono ----------
+const nelloSpam = () => (èMs() ? 'nella Posta indesiderata' : 'nello spam'); // Outlook la chiama così
 async function cercaFuoriPosto() {
   const per = attivo;
   if (!per || (!DEMO && !tokenAttivo())) return;
@@ -1275,7 +1276,7 @@ async function cercaFuoriPosto() {
     salva('fuoriAvvisate', [...avvisate, ...nuove.map((m) => m.id)].slice(-200));
     const m = nuove[0];
     const testo = nuove.length > 1 ? `${nuove.length} mail che ti servono sono finite fuori posto: guarda in Oggi`
-      : m.dove === 'spam' ? `La mail di ${nome(m)} è finita nello spam: ti serve` : `La mail di ${nome(m)} non è arrivata in Posta in arrivo: ti serve`;
+      : m.dove === 'spam' ? `La mail di ${nome(m)} è finita ${nelloSpam()}: ti serve` : `La mail di ${nome(m)} non è arrivata in Posta in arrivo: ti serve`;
     notifica(testo, `"${m.subject}" ${m.perche}.`, 'fuori-' + m.id);
   } catch { /* si riprova al prossimo aggiornamento */ }
 }
@@ -1284,7 +1285,7 @@ function sezioneFuoriPosto() {
   if (!fuoriPosto.length) return '';
   return `<section class="fuori" aria-label="Mail finite fuori posto">${fuoriPosto.map((m) => `
     <div class="fuori-mail">
-      <p class="fuori-titolo">${icona('avviso')}${m.dove === 'spam' ? 'Questa mail è finita nello spam: ti serve' : 'Questa mail non è arrivata in Posta in arrivo: ti serve'}</p>
+      <p class="fuori-titolo">${icona('avviso')}${m.dove === 'spam' ? `Questa mail è finita ${nelloSpam()}: ti serve` : 'Questa mail non è arrivata in Posta in arrivo: ti serve'}</p>
       ${lista([m], '')}
       <p class="fuori-perche">Perché ti serve: ${esc(m.perche)}</p>
       <div class="fuori-azioni"><button class="primario" data-rimetti="${esc(m.id)}">Rimettila in Posta</button><button class="link" data-ignora-fuori="${esc(m.id)}">Non mi serve</button></div>
@@ -1301,7 +1302,7 @@ function rimettiInPosta(id) {
   mail.labels = [...new Set([...mail.labels.filter((x) => x !== 'SPAM'), 'INBOX'])];
   messaggi.push(mail);
   disegna();
-  avviso(dove === 'spam' ? `Rimessa in Posta in arrivo: ${nomePosta()} imparerà che non è spam` : 'Rimessa in Posta in arrivo');
+  avviso(dove === 'spam' ? `Rimessa in Posta in arrivo: ${nomePosta()} imparerà che non è ${èMs() ? 'indesiderata' : 'spam'}` : 'Rimessa in Posta in arrivo');
   modifica(id, { addLabelIds: ['INBOX'], removeLabelIds: dove === 'spam' ? ['SPAM'] : [] }).catch(() => {
     messaggi = messaggi.filter((x) => x.id !== id);
     fuoriPosto.push(m);
