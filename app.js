@@ -137,7 +137,13 @@ function chiediAccesso(email = '') {
       if (r.error) return errore('Accesso non riuscito. Riprova.');
       if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...SCOPE.split(' '))) avviso('Mancano dei permessi: senza, non posso inviare risposte o archiviare');
       try {
-        const p = await fetch(API + '/profile', { headers: { Authorization: `Bearer ${r.access_token}` } }).then((x) => x.json());
+        let p;
+        for (let i = 0; i < 4; i++) {
+          const x = await fetch(API + '/profile', { headers: { Authorization: `Bearer ${r.access_token}` } });
+          if (x.status !== 429) { p = await x.json(); break; }
+          await new Promise((ok) => setTimeout(ok, 1000 * 2 ** i));
+        }
+        if (!p) throw new Error('Gmail è occupata: riprova tra un minuto.');
         if (!p.emailAddress) throw new Error(p.error?.status === 'PERMISSION_DENIED' ? 'Hai tolto la spunta a un permesso: rientra e spunta tutto.' : (p.error?.message || ''));
         conti.set(p.emailAddress, { token: r.access_token, scade: Date.now() + (r.expires_in - 60) * 1000 });
         salvaConti([...elencoConti(), p.emailAddress]);
@@ -196,9 +202,10 @@ async function gmail(percorso, opzioni = {}, tentativo = 0) {
   const t = tokenAttivo();
   if (!t) throw new Error('scaduto');
   const r = await fetch(API + percorso, { ...opzioni, headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' } });
-  // 429 = troppe richieste insieme: aspetta e riprova (1s, 2s, 4s)
-  if (r.status === 429 && tentativo < 3) {
-    await new Promise((ok) => setTimeout(ok, 1000 * 2 ** tentativo));
+  // 429 = troppe richieste: aspetta (quanto dice Google, se lo dice) e riprova, fino a 5 volte
+  if (r.status === 429 && tentativo < 5) {
+    const attesa = Number(r.headers.get('Retry-After')) * 1000 || 1000 * 2 ** tentativo;
+    await new Promise((ok) => setTimeout(ok, Math.min(attesa, 15000) + Math.random() * 400));
     return gmail(percorso, opzioni, tentativo + 1);
   }
   if (r.status === 429) throw new Error('Gmail chiede di rallentare: riprova tra un minuto');
@@ -212,11 +219,16 @@ const modifica = (id, cosa) => (DEMO ? Promise.resolve() : gmail(`/messages/${id
 async function leggiMail(q, quante) {
   const elenco = await gmail('/messages?' + new URLSearchParams({ q, maxResults: String(quante) }));
   const intestazioni = ['From', 'To', 'Cc', 'Subject', 'Date', 'List-Unsubscribe', 'Message-ID', 'Reply-To'].map((h) => `metadataHeaders=${h}`).join('&');
-  // Gmail accetta poche richieste insieme per utente: a gruppi di 5
+  // Gmail concede circa 250 "unità" al secondo per utente e ogni mail ne costa 5:
+  // a gruppi di 5, con almeno 250 ms per gruppo, si resta sotto la metà del limite.
   const ids = (elenco.messages || []).map((m) => m.id);
   const pieni = [];
   for (let i = 0; i < ids.length; i += 5) {
-    pieni.push(...await Promise.all(ids.slice(i, i + 5).map((id) => gmail(`/messages/${id}?format=metadata&${intestazioni}`))));
+    const [gruppo] = await Promise.all([
+      Promise.all(ids.slice(i, i + 5).map((id) => gmail(`/messages/${id}?format=metadata&${intestazioni}`))),
+      new Promise((ok) => setTimeout(ok, 250)),
+    ]);
+    pieni.push(...gruppo);
   }
   return pieni.map((m) => {
     const h = Object.fromEntries((m.payload.headers || []).map((x) => [x.name.toLowerCase(), x.value]));
@@ -258,15 +270,37 @@ async function corpoMail(m) {
   return testo;
 }
 
+// Ingresso animato (3,6 s, si salta con un tocco). Senza animazioni ridotte: niente scena.
+function avviaIntro() {
+  if (ridotto() || !svgBase) return null;
+  const el = $('intro');
+  el.querySelector('[data-scena]').innerHTML = pilu();
+  el.className = 'intro';
+  el.hidden = false;
+  void el.offsetWidth; // riparte da capo anche alla seconda volta
+  el.classList.add('gioca');
+  let salta;
+  const fine = new Promise((ok) => { salta = ok; setTimeout(ok, 3700); });
+  el.onclick = () => { el.classList.remove('gioca'); salta(); };
+  fine.then(() => el.classList.add('attende'));
+  return {
+    fine,
+    chiudi() { el.classList.add('esce'); setTimeout(() => { el.hidden = true; el.className = 'intro'; }, 450); },
+  };
+}
+
 async function avvia() {
   const primaVolta = $('guscio').hidden;
-  if (primaVolta) $('caricamento').hidden = false;
+  await piluPronto;
+  const intro = primaVolta ? avviaIntro() : null;
+  if (primaVolta && !intro) $('caricamento').hidden = false;
   $('accedi').disabled = true; $('accedi').textContent = 'Un attimo…';
   $('aggiorna').classList.add('gira');
   try {
     await piluPronto;
     messaggi = await caricaMail();
     corpi.clear();
+    if (intro) await intro.fine;
     $('accesso').hidden = true; $('guscio').hidden = false;
     disegnaConti();
     transizione(disegna);
@@ -278,6 +312,7 @@ async function avvia() {
   } finally {
     $('accedi').disabled = false; $('accedi').textContent = 'Accedi con Google';
     $('caricamento').hidden = true;
+    intro?.chiudi();
     $('aggiorna').classList.remove('gira');
   }
 }
