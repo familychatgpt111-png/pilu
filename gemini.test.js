@@ -1,19 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { migliorFlash, leggiRisposta, domanda } from './gemini.js';
+import { sceltaModelli, leggiRisposta, domanda } from './gemini.js';
 
 const g = (name, metodi = ['generateContent']) => ({ name: 'models/' + name, supportedGenerationMethods: metodi });
-
-test('Gemini: sceglie il flash stabile più nuovo', () => {
-  assert.equal(migliorFlash([g('gemini-2.0-flash'), g('gemini-2.5-flash'), g('gemini-2.5-flash-lite'), g('gemini-3-flash-preview'), g('gemini-2.5-pro'), g('text-embedding-004', ['embedContent'])]), 'gemini-2.5-flash');
-  assert.equal(migliorFlash([g('gemini-flash-latest'), g('gemini-2.5-flash-image')]), 'gemini-flash-latest');
-  assert.equal(migliorFlash([g('gemini-2.5-pro')]), '');
+test('Gemini: sceglie prima i lite stabili, poi i flash', () => {
+  assert.equal(sceltaModelli([g('gemini-3.8-flash'), g('gemini-3.5-flash'), g('gemini-3.5-flash-lite'), g('gemini-3.1-flash-lite'), g('gemini-2.0-flash-lite'), g('gemini-3-flash-preview'), g('gemini-3.8-flash-tts'), g('gemini-flash-latest'), g('gemini-2.5-pro'), g('text-embedding-004', ['embedContent'])]),
+    'gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.8-flash,gemini-3.5-flash');
+  assert.equal(sceltaModelli([g('gemini-2.5-pro')]), '');
 });
+
+test('Gemini: toglie saluto e firma dalla risposta', () => {
+  const testo = JSON.stringify({ riassunto: 'x', vogliono: [], fare: 'Rispondere', daFare: true, urgente: false, risposta: 'Ciao Sara, nessun problema. Le mando io.\n\nA presto' });
+  assert.equal(leggiRisposta({ candidates: [{ content: { parts: [{ text: testo }] } }] }).risposta, 'nessun problema. Le mando io.');
+});
+
 
 test('Gemini: controlla e accorcia la risposta', () => {
   const testo = JSON.stringify({ riassunto: 'Chiede un preventivo', vogliono: ['a', 'b', 'c'], fare: 'Mandare il preventivo', daFare: true, urgente: false, risposta: 'Le mando il preventivo entro venerdì.' });
   const r = leggiRisposta({ candidates: [{ content: { parts: [{ text: testo }] } }] });
-  assert.deepEqual(r.vogliono, ['a', 'b']);
+  assert.deepEqual(r.vogliono, ['A', 'B']);
   assert.equal(r.fare, 'Mandare il preventivo');
   assert.equal(r.daFare, true);
   assert.throws(() => leggiRisposta({ candidates: [{ content: { parts: [{ text: '{"fare":""}' }] } }] }));

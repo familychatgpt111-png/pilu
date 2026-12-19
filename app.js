@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_KEY } from './config.js?v=35';
-import * as ms from './outlook.js?v=35';
-import * as ai from './gemini.js?v=35';
-import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=35';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_KEY } from './config.js?v=36';
+import * as ms from './outlook.js?v=36';
+import * as ai from './gemini.js?v=36';
+import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=36';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -55,9 +55,9 @@ const nomeServizio = (chi = attivo) => (èMs(chi) ? 'Microsoft' : 'Google');
 let pausaAI = 0; // dopo un errore (limite gratis finito, chiave sbagliata) per un po' non si riprova
 async function aiPronta() {
   if (!AI_KEY || Date.now() < pausaAI || !navigator.onLine) return null;
-  let modello = localStorage.getItem('pilu:modello');
+  let modello = localStorage.getItem('pilu:modelli');
   if (!modello) {
-    try { modello = await ai.modelloPer(AI_KEY); localStorage.setItem('pilu:modello', modello); }
+    try { modello = await ai.modelloPer(AI_KEY); localStorage.setItem('pilu:modelli', modello); }
     catch { pausaAI = Date.now() + 30 * 6e4; return null; }
   }
   return { chiave: AI_KEY, modello };
@@ -915,14 +915,14 @@ async function chiediAI(m, testo) {
   try {
     const g = await aiPronta();
     if (!g) return;
-    const r = await ai.riassumi(g.chiave, g.modello, m, testo, { io: mioNome() || per });
+    const r = await ai.riassumi(g.chiave, g.modello, m, testo, { io: mioNome() || per, tono: tonoDi(m) });
     riassuntiAI.set(m.id, r);
     // salvati per account (si cancellano con Scollega): riaprendo la mail non si rifà la richiesta
     if (attivo === per) salva('ai', Object.fromEntries(Object.entries({ ...leggi('ai', {}), [m.id]: r }).slice(-80)));
   } catch (e) {
     // niente avvisi: si vede il riassunto semplice. Limite finito o chiave sbagliata: pausa, poi si riprova.
     if (e.message === 'limite') pausaAI = Date.now() + 10 * 6e4;
-    else if (e.message === 'chiave') { pausaAI = Date.now() + 60 * 6e4; localStorage.removeItem('pilu:modello'); }
+    else if (e.message === 'chiave') { pausaAI = Date.now() + 60 * 6e4; localStorage.removeItem('pilu:modelli'); }
   } finally { aiInCorso.delete(m.id); }
   if (aperta === m.id && attivo === per) { disegnaInBreve(m, testo); disegnaRisposte(m); }
 }
