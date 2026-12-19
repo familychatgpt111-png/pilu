@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=42';
-import * as ms from './outlook.js?v=42';
-import * as ai from './gemini.js?v=42';
-import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=42';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=43';
+import * as ms from './outlook.js?v=43';
+import * as ai from './gemini.js?v=43';
+import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=43';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -542,6 +542,7 @@ async function avvia({ conIntro = true } = {}) {
     localStorage.setItem(CHIAVE_ULTIMO, attivo);
     ultimoAggiornamento = Date.now();
     disegna();
+    giudicaAI();
     if (leggi('auto', false)) { preparaBozze(messaggi); avviaAuto(); }
     if (inSospeso) setTimeout(riapriSospeso, 600);
     setTimeout(cercaFuoriPosto, DEMO ? 1200 : 2000);
@@ -677,7 +678,7 @@ function disegna() {
   if (n && n !== campo) { n.value = scritto.v; n.focus({ preventScroll: true }); try { n.setSelectionRange(scritto.a, scritto.b); } catch { /* campo senza cursore */ } }
 }
 function ridisegna() {
-  const r = riassunto(messaggi, leggi('persone', []));
+  const r = riassunto(messaggi, leggi('persone', []), new Date(), leggi('giudizi', {}));
   messaggi = r.ordinati;
   disegnaOggi(r);
   disegnaPosta(r);
@@ -686,7 +687,7 @@ function ridisegna() {
   conteggi(r);
 }
 
-function conteggi(r = riassunto(messaggi, leggi('persone', []))) {
+function conteggi(r = riassunto(messaggi, leggi('persone', []), new Date(), leggi('giudizi', {}))) {
   const valori = { oggi: new Set([...r.daRispondere, ...r.scadonoOggi, ...fuoriPosto].map((m) => m.id)).size, posta: r.nonLette, dafare: leggi('attivita', []).filter((a) => !a.fatto).length };
   for (const [k, v] of Object.entries(valori)) {
     const el = document.querySelector(`[data-conteggio="${k}"]`);
@@ -738,7 +739,7 @@ function disegnaOggi(r) {
   const eff = $('sez-efficienza'); if (eff) osservaEff.observe(eff);
 }
 
-function disegnaPosta(r = riassunto(messaggi, leggi('persone', []))) {
+function disegnaPosta(r = riassunto(messaggi, leggi('persone', []), new Date(), leggi('giudizi', {}))) {
   const primo = r.ordinati[0];
   $('posta').innerHTML = `
     ${piccio('salta', ricerca ? 'Ecco cosa ho trovato in tutta la tua posta' : primo ? `In cima c'è ${nome(primo)}${primo.motivi[0] ? ': ' + primo.motivi[0] : ''}` : 'Questa settimana non è arrivato niente')}
@@ -883,7 +884,7 @@ async function apriMail(id, da) {
 }
 // ---------- Riassunto della giornata in una finestra: chi vuole cosa, e cosa devi fare ----------
 function daFareOggi() {
-  const r = riassunto(messaggi, leggi('persone', []));
+  const r = riassunto(messaggi, leggi('persone', []), new Date(), leggi('giudizi', {}));
   return r.ordinati.filter((m) => !isNewsletter(m)).map((m) => ({ m, r: aiDi(m.id) || riassuntoMail(m, corpi.get(m.id) || m.corpo || '') }))
     .filter((x) => x.r.daFare).sort((a, b) => b.r.urgente - a.r.urgente).slice(0, 8);
 }
@@ -927,6 +928,29 @@ async function chiediAI(m, testo) {
     else if (e.message === 'chiave') { pausaAI = Date.now() + 60 * 6e4; localStorage.removeItem('pilu:modelli'); }
   } finally { aiInCorso.delete(m.id); }
   if (aperta === m.id && attivo === per) { disegnaInBreve(m, testo); disegnaRisposte(m); }
+}
+// Gemini dà un voto alle mail nuove (una richiesta per tutte) e Pilù le riordina. Salvati per account.
+let giudicando = false;
+async function giudicaAI() {
+  if (!AI_GUARDIANO || giudicando) return;
+  const fatti = leggi('giudizi', {});
+  const da = messaggi.filter((m) => !(m.id in fatti) && !isNewsletter(m)).slice(0, 25);
+  if (!da.length) return;
+  const per = attivo;
+  giudicando = true;
+  try {
+    const g = await aiPronta();
+    if (!g) return;
+    const voti = await ai.giudica(g.chiave, g.modello, da, { io: mioNome() || per });
+    if (attivo !== per) return;
+    const nuovi = { ...leggi('giudizi', {}) };
+    da.forEach((m, i) => { if (voti[i]) nuovi[m.id] = voti[i]; });
+    salva('giudizi', Object.fromEntries(Object.entries(nuovi).slice(-300)));
+    disegna();
+  } catch (e) {
+    if (e.message === 'limite') pausaAI = Date.now() + 10 * 6e4;
+    else if (e.message === 'chiave') { pausaAI = Date.now() + 60 * 6e4; localStorage.removeItem('pilu:modelli'); }
+  } finally { giudicando = false; }
 }
 // "In breve": quello che serve davvero della mail, con il bottone giusto accanto.
 const dataLunga = (d, conOra) => d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }) + (conOra ? ' alle ' + d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '');

@@ -174,3 +174,14 @@ test('scadenza con giorno e mese: vale la data', async () => {
   assert.equal(trovaScadenza({ subject: '', snippet: 'scade il 22 dicembre' }, oggi).getTime(), new Date(2026, 11, 22).getTime());
   assert.equal(trovaScadenza({ subject: '', snippet: 'entro venerdì' }, oggi).getTime(), new Date(2026, 11, 25).getTime());
 });
+
+test('il voto di Gemini sposta la mail e porta il suo motivo', () => {
+  const base = { id: 'a', from: 'Ufficio <u@x.it>', fromEmail: 'u@x.it', subject: 'Comunicazione', snippet: 'Ecco il documento.', labels: [], date: Date.now() };
+  const senza = priorita(base);
+  const con = priorita(base, [], new Date(), { voto: 3, perche: 'serve la tua firma' });
+  assert.equal(con.punti - senza.punti, 6);
+  assert.equal(con.motivi[0], 'serve la tua firma');
+  assert.equal(priorita(base, [], new Date(), { voto: 0, perche: '' }).punti - senza.punti, -3);
+  const r = riassunto([{ ...base, id: 'b' }, base], [], new Date(), { a: { voto: 3, perche: 'x' } });
+  assert.equal(r.ordinati[0].id, 'a');
+});

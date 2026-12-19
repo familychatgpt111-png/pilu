@@ -49,9 +49,11 @@ export const giorniDa = (m, oggi = new Date()) => (m.date > 0 ? Math.max(0, Math
 export const aspettaRisposta = (m) => !m.lastFromMe && !isNewsletter(m) && !automatica(m) && DOMANDE.some((k) => testo(m).includes(k));
 
 // Punteggio e motivi. importanti = elenco di indirizzi o nomi scelti dall'utente.
-export function priorita(m, importanti = [], oggi = new Date()) {
+// giudizio: il voto di Gemini { voto 0-3, perche }, se c'è. Pesa più delle regole, ma non le cancella.
+export function priorita(m, importanti = [], oggi = new Date(), giudizio = null) {
   let punti = 0;
   const motivi = [];
+  if (giudizio) { punti += (giudizio.voto - 1) * 3; if (giudizio.perche) motivi.push(giudizio.perche); }
   const t = testo(m);
   const chi = `${m.from} ${m.fromEmail}`.toLowerCase();
   if (importanti.some((p) => p && chi.includes(p.toLowerCase()))) { punti += 4; motivi.push('persona importante'); }
@@ -75,9 +77,9 @@ export function priorita(m, importanti = [], oggi = new Date()) {
   return { punti, motivi };
 }
 
-export function riassunto(messaggi, importanti = [], oggi = new Date()) {
+export function riassunto(messaggi, importanti = [], oggi = new Date(), giudizi = {}) {
   const ordinati = messaggi
-    .map((m) => ({ ...m, ...priorita(m, importanti, oggi) }))
+    .map((m) => ({ ...m, ...priorita(m, importanti, oggi, giudizi[m.id]) }))
     .sort((a, b) => b.punti - a.punti || b.date - a.date);
   return {
     arrivate: messaggi.length,
