@@ -14,7 +14,7 @@ Per provarla subito con mail finte: http://localhost:5180/?demo
 
 ## 1. Pubblicare l'app (lo faccio io, dopo il tuo sì)
 
-Google accetta l'accesso solo da un indirizzo https. Proposta: GitHub Pages, gratis, indirizzo tipo `https://familychatgpt111-png.github.io/app-mail/`. Nel codice non ci sono segreti né dati personali.
+Google accetta l'accesso solo da un indirizzo https. Proposta: GitHub Pages, gratis, indirizzo tipo `https://familychatgpt111-png.github.io/pilu/`. Nel codice non ci sono segreti né dati personali.
 
 ## 2. Progetto Google Cloud (lo fai tu, circa 10 minuti)
 
