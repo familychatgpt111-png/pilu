@@ -743,6 +743,10 @@ dialog::backdrop { background: rgba(30, 27, 58, 0.35); backdrop-filter: blur(3px
 .breve-frase { margin: 0 0 4px; font-size: 15px; line-height: 1.45; }
 .breve-fare { margin: 0; font-size: 16px; font-weight: 600; color: var(--accento-scuro); }
 .breve-fare.niente { color: var(--sec); font-weight: 500; }
+.breve-riassunto { margin: 0 0 4px; font-size: 14px; line-height: 1.45; }
+.breve-ai { margin: 4px 0 0; font-size: 13px; color: var(--sec); animation: breve-pulsa 1.4s ease-in-out infinite alternate; }
+@keyframes breve-pulsa { from { opacity: 0.45; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .breve-ai { animation: none; } }
 .in-breve ul { list-style: none; margin: 12px 0 0; padding: 12px 0 0; border-top: 1px solid var(--linea); display: grid; gap: 10px; }
 .in-breve li { display: flex; align-items: center; gap: 10px; }
 .in-breve li > .ico { width: 18px; height: 18px; color: var(--sec); }

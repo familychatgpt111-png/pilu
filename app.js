@@ -1,6 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID } from './config.js?v=31';
-import * as ms from './outlook.js?v=31';
-import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=31';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID } from './config.js?v=32';
+import * as ms from './outlook.js?v=32';
+import * as ai from './gemini.js?v=32';
+import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=32';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -50,6 +51,8 @@ const tokenAttivo = () => tokenDi(attivo);
 const èMs = (chi = attivo) => localStorage.getItem(`posta:${chi}:tipo`) === 'outlook';
 const nomePosta = (chi = attivo) => (èMs(chi) ? 'Outlook' : 'Gmail');
 const nomeServizio = (chi = attivo) => (èMs(chi) ? 'Microsoft' : 'Google');
+// Gemini: la chiave gratuita di chi usa Pilù, una sola per tutti i suoi account su questo dispositivo.
+const geminiDi = () => { try { return JSON.parse(localStorage.getItem('pilu:gemini')) || null; } catch { return null; } };
 const trova = (id) => messaggi.find((x) => x.id === id) || ricerca?.risultati.find((x) => x.id === id) || fuoriPosto.find((x) => x.id === id) || attese.find((x) => x.id === id);
 
 if ('serviceWorker' in navigator) {
@@ -801,6 +804,7 @@ function disegnaRisposte(m) {
   const sugg = suggerimenti(m, { tono, mioNome: mioNome() });
   const colori = ['', 'rosa', 'menta'];
   const pronta = leggi('bozze', {})[m.id];
+  const daAI = aiDi(m.id)?.risposta;
   box.innerHTML = `
     ${pronta ? `<div class="bozza-auto"><div><b>Ho già preparato una risposta</b><span class="sec piccolo">È tra le bozze di ${nomePosta()}. Controllala e inviala tu.</span></div><button class="primario" data-bozza-auto="${esc(m.id)}">Rivedi e invia</button></div>` : ''}
     <h3>${pronta ? 'Oppure rispondi in un altro modo' : 'Rispondi'}</h3>
@@ -808,6 +812,7 @@ function disegnaRisposte(m) {
     <div class="toni" role="radiogroup" aria-label="Tono della risposta">${TONI.map(([k, t]) => `<button role="radio" aria-checked="${k === tono}" data-tono="${k}">${t}</button>`).join('')}</div>
     <p class="sec piccolo passo">2. Scegli cosa rispondere: preparo io il testo, tu lo controlli prima di inviare</p>
     <div class="chip-riga">
+      ${daAI ? `<button class="chip ai" data-rispondi="${esc(m.id)}" data-sugg="-5">${icona('lampo')}Scritta da Gemini</button>` : ''}
       ${sugg.map((x, k) => `<button class="chip ${colori[k] || ''}" style="--k:${k}" data-rispondi="${esc(m.id)}" data-sugg="${k}">${esc(x.etichetta)}</button>`).join('')}
       <button class="chip neutro" style="--k:${sugg.length}" data-rispondi="${esc(m.id)}" data-sugg="-1">${icona('matita')}La scrivo io</button>
     </div>
@@ -856,6 +861,7 @@ async function apriMail(id, da) {
     const testo = await corpoMail(m);
     if (aperta !== id) return;
     $('corpoMail').textContent = testo;
+    chiediGemini(m, testo);
     disegnaInBreve(m, testo);
     if (!tonoScelto) disegnaRisposte(m); // con il testo intero il tono si capisce meglio
   } catch (e) {
@@ -867,7 +873,7 @@ async function apriMail(id, da) {
 // ---------- Riassunto della giornata in una finestra: chi vuole cosa, e cosa devi fare ----------
 function daFareOggi() {
   const r = riassunto(messaggi, leggi('persone', []));
-  return r.ordinati.filter((m) => !isNewsletter(m)).map((m) => ({ m, r: riassuntoMail(m, corpi.get(m.id) || m.corpo || '') }))
+  return r.ordinati.filter((m) => !isNewsletter(m)).map((m) => ({ m, r: aiDi(m.id) || riassuntoMail(m, corpi.get(m.id) || m.corpo || '') }))
     .filter((x) => x.r.daFare).sort((a, b) => b.r.urgente - a.r.urgente).slice(0, 8);
 }
 function disegnaRiassunto() {
@@ -886,6 +892,43 @@ async function apriRiassunto() {
     if (!$('finestraRiassunto').open) return;
     if (!corpi.has(m.id)) { try { await corpoMail(m); } catch { return; } disegnaRiassunto(); }
   }
+}
+
+// ---------- Gemini: riassunto e risposta più precisi, se chi usa Pilù ha messo la sua chiave gratuita ----------
+const riassuntiAI = new Map();
+const aiInCorso = new Set();
+const aiDi = (id) => riassuntiAI.get(id) || leggi('ai', {})[id] || null;
+async function chiediGemini(m, testo) {
+  const g = geminiDi();
+  if (!g || aiDi(m.id) || aiInCorso.has(m.id) || isNewsletter(m)) return;
+  const per = attivo;
+  aiInCorso.add(m.id);
+  try {
+    const r = await ai.riassumi(g.chiave, g.modello, m, testo, { io: mioNome() || per });
+    riassuntiAI.set(m.id, r);
+    // salvati per account (si cancellano con Scollega): riaprendo la mail non si rifà la richiesta
+    if (attivo === per) salva('ai', Object.fromEntries(Object.entries({ ...leggi('ai', {}), [m.id]: r }).slice(-80)));
+  } catch (e) {
+    if (e.message === 'chiave') avviso('La chiave di Gemini non funziona più: controllala in Impostazioni');
+    else if (e.message === 'limite' && sessionStorage.getItem('pilu:limiteAI') !== new Date().toDateString()) {
+      sessionStorage.setItem('pilu:limiteAI', new Date().toDateString());
+      avviso('Gemini ha finito le richieste gratis per ora: intanto uso il riassunto semplice');
+    }
+  } finally { aiInCorso.delete(m.id); }
+  if (aperta === m.id && attivo === per) { disegnaInBreve(m, testo); disegnaRisposte(m); }
+}
+async function attivaGemini(chiave) {
+  if (!/^[\w-]{30,}$/.test(chiave)) return avviso('Questa non sembra una chiave di Gemini: copiala intera da AI Studio');
+  const b = $('formGemini')?.querySelector('button');
+  if (b) { b.disabled = true; b.textContent = 'Controllo…'; }
+  try {
+    const modello = await ai.modelloPer(chiave);
+    localStorage.setItem('pilu:gemini', JSON.stringify({ chiave, modello }));
+    avviso('Gemini è attivo: apri una mail e guarda il riassunto');
+  } catch (e) {
+    avviso(e.message === 'chiave' ? 'Google dice che la chiave non è valida: ricopiala da AI Studio' : e instanceof TypeError ? 'Non riesco a raggiungere Google: controlla la connessione' : 'Non riesco ad attivare Gemini: riprova tra poco');
+  }
+  disegnaImpostazioni();
 }
 
 // "In breve": quello che serve davvero della mail, con il bottone giusto accanto.
@@ -909,8 +952,10 @@ function disegnaInBreve(m, testo) {
   e.telefoni.forEach((x) => riga('telefono', 'Telefono', x, `<a class="chip" href="tel:${esc(x.replace(/[^\d+]/g, ''))}">Chiama</a>`));
   const via = typeof m.unsubscribe === 'string' && m.unsubscribe;
   if (via) riga('esci', 'Newsletter', 'Non vuoi più riceverla?', `<button class="chip neutro" data-disiscrivi="${esc(m.id)}">Disiscriviti</button>`);
-  const r = riassuntoMail(m, testo);
-  box.innerHTML = `<section class="in-breve" aria-label="Riassunto al volo"><h3>${icona('lampo')}Riassunto al volo</h3>
+  const a = aiDi(m.id), r = a || riassuntoMail(m, testo);
+  box.innerHTML = `<section class="in-breve" aria-label="Riassunto al volo"><h3>${icona('lampo')}${a ? 'Riassunto di Gemini' : 'Riassunto al volo'}</h3>
+    ${a?.riassunto ? `<p class="breve-riassunto">${esc(a.riassunto)}</p>` : ''}
+    ${!a && aiInCorso.has(m.id) ? '<p class="breve-ai">Gemini sta leggendo la mail…</p>' : ''}
     ${r.vogliono.length ? `<p class="breve-etichetta">Cosa ti chiede</p>${r.vogliono.map((f) => `<p class="breve-frase">«${esc(f)}»</p>`).join('')}` : ''}
     <p class="breve-etichetta">Cosa devi fare</p><p class="breve-fare ${r.daFare ? '' : 'niente'}">${esc(r.fare)}</p>
     ${righe.length ? `<ul>${righe.join('')}</ul>` : ''}</section>`;
@@ -1356,6 +1401,15 @@ function disegnaImpostazioni() {
     </label>
     <p class="nota" style="margin-top:8px">Funziona mentre Pilù è aperta, anche in secondo piano. L'accesso a ${nomeServizio()} dura circa un'ora: quando scade ti avviso e la riattivi con un tocco.</p>
 
+    <h2 class="sezione">Riassunti con Gemini <span class="quanti">gratis</span></h2>
+    ${geminiDi() ? `<div class="lista"><div class="persona"><span><b>Gemini è attivo</b><span class="sec piccolo">Quando apri una mail ti scrivo un riassunto e una risposta più precisi</span></span><button class="link" data-gemini-togli="1">Togli</button></div></div>`
+      : `<p class="sec piccolo" style="margin:-4px 0 12px">Con una chiave gratuita di Google, Gemini legge la mail che apri e ti scrive un riassunto e una risposta più precisi</p>
+    <form id="formGemini" class="riga-form">
+      <input id="chiaveGemini" aria-label="Chiave di Gemini" placeholder="Incolla qui la chiave" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+      <button class="primario">Attiva</button>
+    </form>
+    <p class="nota" style="margin-top:8px">Come averla: apri <a class="link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="padding:0">aistudio.google.com/apikey</a>, premi «Crea chiave API», copiala e incollala qui. La chiave resta solo su questo dispositivo. Il testo delle mail che apri passa a Google per il riassunto.</p>`}
+
     <h2 class="sezione">La tua firma <span class="quanti">per ${esc(attivo)}</span></h2>
     <form id="formFirma" class="riga-form colonna">
       <textarea id="firma" rows="3" aria-label="Firma" placeholder="${esc(mioNome())}">${esc(leggi('firma', ''))}</textarea>
@@ -1383,9 +1437,10 @@ function disegnaImpostazioni() {
 
 document.addEventListener('submit', (e) => {
   const id = e.target.id;
-  if (!['formPersona', 'formFirma', 'formCerca'].includes(id)) return;
+  if (!['formPersona', 'formFirma', 'formCerca', 'formGemini'].includes(id)) return;
   e.preventDefault();
   if (id === 'formCerca') return cerca($('testoCerca').value);
+  if (id === 'formGemini') return attivaGemini($('chiaveGemini').value.trim());
   if (id === 'formFirma') { salva('firma', $('firma').value.trim()); return avviso('Firma salvata'); }
   const v = $('nuovaPersona').value.trim();
   if (!v) return $('nuovaPersona').focus();
@@ -1616,10 +1671,10 @@ function apriBozza(id, k) {
   $('bozzaConsiglio').lastChild.textContent = consiglio;
   const opz = { tono, mioNome: mioNome() };
   $('bozzaNota').textContent = leggi('firma', '') ? 'Controlla il testo: puoi cambiarlo come vuoi prima di inviare.' : 'Controlla il testo prima di inviare. La firma la puoi cambiare in Impostazioni.';
-  $('bozzaTesto').value = k === -4 ? sollecito(m, opz) : k === -2 ? leggi('bozze', {})[m.id]?.testo || '' : k >= 0 ? suggerimenti(m, opz)[k]?.testo || '' : componi(m, '', opz);
+  $('bozzaTesto').value = k === -5 ? componi(m, aiDi(m.id)?.risposta || '', opz) : k === -4 ? sollecito(m, opz) : k === -2 ? leggi('bozze', {})[m.id]?.testo || '' : k >= 0 ? suggerimenti(m, opz)[k]?.testo || '' : componi(m, '', opz);
   mostraBozza();
   const t = $('bozzaTesto');
-  if (k < 0 && k !== -4) { const pos = t.value.indexOf('\n\n') + 2; t.setSelectionRange(pos, pos); }
+  if (k < 0 && k !== -4 && k !== -5) { const pos = t.value.indexOf('\n\n') + 2; t.setSelectionRange(pos, pos); }
   t.focus();
 }
 
@@ -1692,6 +1747,7 @@ document.addEventListener('click', (e) => {
   else if (d.elimina) eliminaAttivita(d.elimina, t);
   else if (d.conto) vaiA(d.conto);
   else if (d.aggiungi) accediNuovo();
+  else if (d.geminiTogli) { localStorage.removeItem('pilu:gemini'); disegnaImpostazioni(); avviso('Gemini tolto: uso il riassunto semplice'); }
   else if (d.firmaGmail) prendiFirmaGmail();
   else if (d.rimetti) rimettiInPosta(d.rimetti);
   else if (d.togliProposta) { salva('proposteTolte', [...leggi('proposteTolte', []), d.togliProposta].slice(-300)); disegnaAttivita(); conteggi(); avviso('Va bene, non te la ripropongo'); }
