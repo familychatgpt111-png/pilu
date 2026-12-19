@@ -3,13 +3,14 @@
 export const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 
 // Modelli da provare in ordine: prima i "flash-lite" stabili (veloci, con più richieste gratis), poi i "flash".
+// Ogni modello ha le sue richieste gratis: quando uno le finisce (429) si passa al successivo.
 // Niente anteprime, immagini o voce. Torna i nomi separati da virgola, i più nuovi prima.
 export function sceltaModelli(modelli = []) {
   const versione = (n) => Number(n.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] || 0);
   const nomi = modelli
     .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
     .map((m) => m.name.replace(/^models\//, ''));
-  const tipo = (re) => nomi.filter((n) => re.test(n)).sort((a, b) => versione(b) - versione(a)).slice(0, 2);
+  const tipo = (re) => nomi.filter((n) => re.test(n)).sort((a, b) => versione(b) - versione(a)).slice(0, 4);
   return [...tipo(/^gemini-\d+(\.\d+)?-flash-lite$/), ...tipo(/^gemini-\d+(\.\d+)?-flash$/)].join(',');
 }
 
@@ -75,15 +76,21 @@ export async function modelloPer(chiave) {
   return m;
 }
 // Prova i modelli in ordine: se uno è sovraccarico (503) o lento, passa al successivo.
+const esauriti = new Map(); // modello -> fino a quando non riprovarlo
 export async function riassumi(chiave, modelli, m, testo, opz) {
   const corpo = JSON.stringify({
     contents: [{ role: 'user', parts: [{ text: domanda(m, testo, opz) }] }],
     generationConfig: { temperature: 0.3, responseMimeType: 'application/json', responseSchema: SCHEMA },
   });
-  let errore;
+  let errore = new Error('limite');
   for (const modello of modelli.split(',')) {
+    if (esauriti.get(modello) > Date.now()) continue;
     try { return leggiRisposta(await chiama(chiave, `/models/${modello}:generateContent`, { method: 'POST', body: corpo, signal: AbortSignal.timeout(20000) })); }
-    catch (e) { errore = e; if (e.message === 'chiave') throw e; }
+    catch (e) {
+      errore = e;
+      if (e.message === 'chiave') throw e;
+      if (e.message === 'limite') esauriti.set(modello, Date.now() + 60 * 6e4);
+    }
   }
   throw errore;
 }

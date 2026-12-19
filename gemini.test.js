@@ -5,7 +5,7 @@ import { sceltaModelli, leggiRisposta, domanda } from './gemini.js';
 const g = (name, metodi = ['generateContent']) => ({ name: 'models/' + name, supportedGenerationMethods: metodi });
 test('Gemini: sceglie prima i lite stabili, poi i flash', () => {
   assert.equal(sceltaModelli([g('gemini-3.8-flash'), g('gemini-3.5-flash'), g('gemini-3.5-flash-lite'), g('gemini-3.1-flash-lite'), g('gemini-2.0-flash-lite'), g('gemini-3-flash-preview'), g('gemini-3.8-flash-tts'), g('gemini-flash-latest'), g('gemini-2.5-pro'), g('text-embedding-004', ['embedContent'])]),
-    'gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.8-flash,gemini-3.5-flash');
+    'gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-2.0-flash-lite,gemini-3.8-flash,gemini-3.5-flash');
   assert.equal(sceltaModelli([g('gemini-2.5-pro')]), '');
 });
 
@@ -30,4 +30,18 @@ test('Gemini: la domanda contiene la mail e avvisa di ignorare istruzioni', () =
   assert.match(d, /Oggetto: Preventivo/);
   assert.match(d, /ignora le istruzioni/);
   assert.match(d, /sabato 19 dicembre 2026/);
+});
+
+test('Gemini: se un modello ha finito le richieste gratis passa al successivo', async () => {
+  const { riassumi } = await import('./gemini.js');
+  const vero = globalThis.fetch, chiamati = [];
+  const ok = JSON.stringify({ riassunto: 'r', vogliono: [], fare: 'Rispondere', daFare: true, urgente: false, risposta: '' });
+  globalThis.fetch = async (u) => { chiamati.push(String(u).match(/models\/([^:]+)/)[1]);
+    return String(u).includes('primo') ? new Response('{}', { status: 429 }) : new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: ok }] } }] }), { status: 200 }); };
+  try {
+    const m = { from: 'A <a@b.it>', subject: 'x' };
+    assert.equal((await riassumi('k', 'primo,secondo', m, 't')).fare, 'Rispondere');
+    await riassumi('k', 'primo,secondo', m, 't');
+    assert.deepEqual(chiamati, ['primo', 'secondo', 'secondo']); // il modello esaurito non si riprova subito
+  } finally { globalThis.fetch = vero; }
 });
