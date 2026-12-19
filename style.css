@@ -105,7 +105,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 
 /* ---------- Guscio dell'app: telefono prima ---------- */
 .guscio { min-height: 100dvh; padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
-.lato { position: sticky; top: 0; z-index: 10; padding: calc(12px + env(safe-area-inset-top)) 16px 10px; display: flex; flex-direction: column; gap: 10px; background: rgba(255, 248, 239, 0.95); box-shadow: 0 1px 0 var(--linea); }
+.lato { position: sticky; top: 0; z-index: 10; padding: calc(12px + env(safe-area-inset-top)) 16px 10px; display: flex; flex-direction: column; gap: 10px; background: #fff8ef; box-shadow: 0 1px 0 var(--linea); }
 .riga-marchio { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .lato .esci { display: none; }
 
@@ -136,7 +136,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .conteggio:empty { display: none; }
 .conteggio.nuovo { animation: rimbalzo 600ms var(--molla); }
 
-.contenuto { max-width: 820px; margin: 0 auto; padding: 8px 16px 32px; view-transition-name: contenuto; }
+.contenuto { max-width: 820px; margin: 0 auto; padding: 8px 16px 32px; }
 .pannello { }
 
 /* ---------- Testate delle pagine ---------- */
@@ -635,3 +635,32 @@ dialog::backdrop { background: rgba(30, 27, 58, 0.35); backdrop-filter: blur(3px
 @media (max-width: 1023px) {
   .fidati { order: 7; max-width: none; margin-top: 10px; font-size: 12.5px; padding: 8px 12px; }
 }
+
+/* Cambio scheda: solo una dissolvenza breve della pagina nuova */
+.pannello.mostra { animation: scheda-entra 220ms var(--morbida); }
+@keyframes scheda-entra { from { opacity: 0; transform: translateY(6px); } }
+
+#finestraGoogle { width: min(440px, calc(100% - 32px)); }
+#finestraGoogle p { margin: 0 0 10px; line-height: 1.5; }
+#finestraGoogle .azioni { margin-top: 16px; }
+
+/* Telefono: Pilù si rimpicciolisce nello spazio libero invece di finire sopra il titolo */
+@media (max-width: 1023px) {
+  .piccio-scena { display: flex; flex-direction: column; align-items: center; }
+  .piccio-grande, .piccio-scena .piccio-grande { flex: 0 1 min(30dvh, 230px); height: auto; min-height: 0; max-height: 100%; width: auto; aspect-ratio: 384 / 490; }
+  .piccio-scena .fumetto { flex-shrink: 0; }
+}
+
+/* Firma: scelte, anteprima come la vede chi riceve */
+.firma-scelte { display: flex; flex-wrap: wrap; gap: 8px; }
+.firma-scelte .secondario { cursor: pointer; font-size: 14px; padding: 8px 14px; }
+.firma-scelte .secondario:focus-within { box-shadow: inset 0 0 0 2px var(--accento); }
+.firma-anteprima { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; background: var(--superficie); box-shadow: inset 0 0 0 1.5px var(--linea); }
+.firma-anteprima .nota { font-size: 13px; }
+.firma-vista { font-size: 14px; line-height: 1.45; color: #222; overflow-wrap: anywhere; }
+.firma-vista img { display: block; margin-top: 8px; max-width: 240px; max-height: 96px; width: auto; height: auto; }
+.firma-vista * { max-width: 100%; }
+.firma-togli { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.firma-togli .link { font-size: 14px; }
+/* L'avviso in basso non va a capo a metà schermo */
+.avviso { width: max-content; }

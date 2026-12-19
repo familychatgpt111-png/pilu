@@ -1,5 +1,5 @@
 import { GOOGLE_CLIENT_ID } from './config.js';
-import { riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta } from './rules.js';
+import { riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime } from './rules.js';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // I token restano in memoria, mai salvati. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -61,6 +61,7 @@ const P = {
   cestino: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
   attivita: '<path d="M11 12H3M16 6H3M16 18H3M18 9v6M21 12h-6"/>',
   esterno: '<path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  immagine: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
   matita: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
   sole: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/>',
   archivia: '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
@@ -166,7 +167,15 @@ function chiediAccesso(email = '') {
   client.requestAccessToken(email ? { hint: email, prompt: '' } : { prompt: 'select_account' });
 }
 function errore(t) { $('errore').textContent = t; if (!$('guscio').hidden) avviso(t); }
-$('accedi').onclick = () => chiediAccesso();
+// Per un account nuovo prima spiego l'avviso "app non verificata" di Google, poi apro l'accesso.
+function accediNuovo() { $('finestraGoogle').showModal(); }
+$('finestraGoogle').onclick = (e) => {
+  const b = e.target.closest('[data-google]');
+  if (!b) return;
+  $('finestraGoogle').close();
+  if (b.dataset.google === 'si') chiediAccesso(); // nello stesso tocco, così il browser non blocca la finestra di Google
+};
+$('accedi').onclick = accediNuovo;
 
 // Chi è già entrato su questo dispositivo rientra con un tocco: Google riconosce l'account e non chiede di sceglierlo.
 // Il token non viene salvato (vedi privacy), quindi a ogni apertura serve questo tocco.
@@ -349,19 +358,18 @@ async function avvia() {
 $('aggiorna').onclick = () => (tokenAttivo() || DEMO ? avvia() : chiediAccesso(attivo));
 
 // ---------- Sezioni ----------
-function transizione(fn) {
-  if (document.startViewTransition && !ridotto() && !$('guscio').hidden) document.startViewTransition(fn);
-  else fn();
-}
+// Niente View Transitions: sul telefono le loro copie finivano sopra la barra in alto e quella in basso.
+function transizione(fn) { fn(); }
 function mostraScheda(nome) {
   if (nome === scheda) return;
-  animaIngresso();
-  transizione(() => {
-    scheda = nome;
-    document.querySelectorAll('[data-scheda]').forEach((b) => (b.dataset.scheda === nome ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
-    document.querySelectorAll('.pannello').forEach((p) => (p.hidden = p.id !== nome));
+  scheda = nome;
+  scrollTo({ top: 0, behavior: 'instant' }); // subito in cima, prima di mostrare la nuova pagina
+  document.querySelectorAll('[data-scheda]').forEach((b) => (b.dataset.scheda === nome ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+  document.querySelectorAll('.pannello').forEach((p) => {
+    p.hidden = p.id !== nome;
+    p.classList.remove('mostra');
+    if (!p.hidden) { void p.offsetWidth; p.classList.add('mostra'); }
   });
-  scrollTo({ top: 0, behavior: ridotto() ? 'auto' : 'smooth' });
 }
 
 const ora = (d) => {
@@ -709,6 +717,64 @@ function eliminaAttivita(id, bottone) {
   riga.animate([{ opacity: 1, transform: 'none', height: riga.offsetHeight + 'px' }, { opacity: 0, transform: 'translateX(40px)', height: '0px', paddingTop: 0, paddingBottom: 0 }], { duration: 320, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }).onfinish = togli;
 }
 
+// ---------- Firma ricca: quella di Gmail e un'immagine (logo) ----------
+// La firma di Gmail vale solo finché il testo della firma è lo stesso: se lo cambi, torna semplice.
+const firmaGmailValida = () => { const g = leggi('firmaGmail', null); return g && g.testo === leggi('firma', '').trim() ? pulisciHtml(g.html) : ''; };
+function pulisciHtml(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  doc.querySelectorAll('script, style, iframe, object, embed, form, input, button, link, meta, base').forEach((n) => n.remove());
+  doc.querySelectorAll('*').forEach((n) => [...n.attributes].forEach((a) => {
+    if (/^on/i.test(a.name) || (/^(href|src|xlink:href)$/i.test(a.name) && !/^\s*(https?:|mailto:|tel:|cid:)/i.test(a.value))) n.removeAttribute(a.name);
+  }));
+  return doc.body.innerHTML.trim();
+}
+function testoDaHtml(html) {
+  const doc = new DOMParser().parseFromString(html.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(div|p|li|tr|h\d)>/gi, '$&\n'), 'text/html');
+  return doc.body.textContent.replace(/\u00a0/g, ' ').split('\n').map((r) => r.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+function anteprimaFirma() {
+  const html = firmaGmailValida(), img = leggi('firmaImg', null), testo = leggi('firma', '').trim();
+  if (!html && !img) return '';
+  return `<div class="firma-anteprima"><span class="nota">Così la vede chi riceve la risposta</span>
+    <div class="firma-vista">${html || esc(testo || mioNome()).replace(/\n/g, '<br>')}${img ? `<img src="data:${esc(img.tipo)};base64,${img.dati}" alt="Immagine della firma">` : ''}</div>
+    <div class="firma-togli">${html ? '<button type="button" class="link" data-togli-firma-gmail="1">Togli la firma di Gmail</button>' : ''}${img ? '<button type="button" class="link" data-togli-firma-img="1">Togli immagine</button>' : ''}</div></div>`;
+}
+async function prendiFirmaGmail() {
+  let html = '';
+  if (DEMO) html = '<div><b>Marco Rossi</b><br>Ufficio acquisti · Rossi Impianti Srl<br><span style="color:#777">Tel. 02 1234 5678</span></div>';
+  else {
+    try {
+      const { sendAs = [] } = await gmail('/settings/sendAs');
+      const mio = sendAs.find((s) => s.sendAsEmail?.toLowerCase() === attivo.toLowerCase()) || sendAs.find((s) => s.isDefault) || sendAs[0];
+      html = mio?.signature || '';
+    } catch { return avviso('Non riesco a leggere la firma da Gmail: riprova'); }
+  }
+  html = pulisciHtml(html);
+  const testo = testoDaHtml(html);
+  if (!testo && !/<img/i.test(html)) return avviso('In Gmail non hai ancora una firma');
+  salva('firma', testo); salva('firmaGmail', { html, testo });
+  disegnaImpostazioni();
+  avviso('Firma presa da Gmail');
+}
+// L'immagine si rimpicciolisce (max 480x192) così la mail resta leggera.
+async function caricaImmagineFirma(file) {
+  if (!file || !file.type.startsWith('image/')) return avviso('Scegli un\'immagine (PNG o JPG)');
+  if (file.size > 8e6) return avviso('Immagine troppo grande: scegline una sotto gli 8 MB');
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 480 / bmp.width, 192 / bmp.height);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const tipo = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png'; // PNG tiene la trasparenza dei loghi
+    const dati = c.toDataURL(tipo, 0.9).split(',')[1];
+    salva('firmaImg', { tipo, dati });
+    disegnaImpostazioni();
+    avviso('Immagine aggiunta alla firma');
+  } catch { avviso('Non riesco a leggere questa immagine'); }
+}
+document.addEventListener('change', (e) => { if (e.target.id === 'firmaFile') caricaImmagineFirma(e.target.files[0]); });
+
 // ---------- Impostazioni: account, firma, persone importanti, privacy ----------
 function disegnaImpostazioni() {
   const p = leggi('persone', []);
@@ -733,6 +799,11 @@ function disegnaImpostazioni() {
     <h2 class="sezione">La tua firma <span class="quanti">per ${esc(attivo)}</span></h2>
     <form id="formFirma" class="riga-form colonna">
       <textarea id="firma" rows="3" aria-label="Firma" placeholder="${esc(mioNome())}">${esc(leggi('firma', ''))}</textarea>
+      <div class="firma-scelte">
+        <button type="button" class="secondario" data-firma-gmail="1">${icona('posta')}Usa la firma di Gmail</button>
+        <label class="secondario">${icona('immagine')}${leggi('firmaImg', null) ? 'Cambia immagine' : 'Aggiungi immagine o logo'}<input id="firmaFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden></label>
+      </div>
+      ${anteprimaFirma()}
       <div class="riga-form-fine"><span class="nota">La metto in fondo alle risposte. Esempio: Andrea Rossi, Ufficio acquisti</span><button class="primario">Salva</button></div>
     </form>
 
@@ -980,7 +1051,6 @@ $('finestraBozza').onclose = async () => {
   }
 };
 
-const b64 = (s) => { let bin = ''; new TextEncoder().encode(s).forEach((c) => (bin += String.fromCharCode(c))); return btoa(bin); };
 export function mailGrezza(m, testo, cc = []) {
   const oggetto = 'Re: ' + m.subject.replace(/^re:\s*/i, '');
   const pulisci = (s) => s.replace(/[\r\n]/g, '');
@@ -988,7 +1058,7 @@ export function mailGrezza(m, testo, cc = []) {
   if (cc.length) righe.push(`Cc: ${pulisci(cc.join(', '))}`);
   righe.push(`Subject: =?UTF-8?B?${b64(oggetto)}?=`);
   if (m.messageId) righe.push(`In-Reply-To: ${pulisci(m.messageId)}`, `References: ${pulisci(m.messageId)}`);
-  righe.push('MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', b64(testo));
+  righe.push('MIME-Version: 1.0', ...corpoMime(testo, { firma: mioNome(), firmaHtml: firmaGmailValida(), immagine: leggi('firmaImg', null) }));
   return b64(righe.join('\r\n')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
@@ -1013,7 +1083,10 @@ document.addEventListener('click', (e) => {
   else if (d.fatto) spuntaAttivita(t);
   else if (d.elimina) eliminaAttivita(d.elimina, t);
   else if (d.conto) vaiA(d.conto);
-  else if (d.aggiungi) chiediAccesso();
+  else if (d.aggiungi) accediNuovo();
+  else if (d.firmaGmail) prendiFirmaGmail();
+  else if (d.togliFirmaGmail) { localStorage.removeItem(chiave('firmaGmail')); disegnaImpostazioni(); avviso('Firma di Gmail tolta: resta quella semplice'); }
+  else if (d.togliFirmaImg) { localStorage.removeItem(chiave('firmaImg')); disegnaImpostazioni(); avviso('Immagine tolta dalla firma'); }
   else if (d.scollega) scollega(d.scollega);
   else if (d.vai) mostraScheda(d.vai);
   else if (d.fineRicerca) { ricerca = null; transizione(() => disegnaPosta()); }

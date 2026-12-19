@@ -189,3 +189,27 @@ export function altriDestinatari(m, mia) {
   const tutti = `${m.to || ''},${m.cc || ''}`.match(/[^\s<>,"';:]+@[^\s<>,"';:]+\.[a-z]{2,}/gi) || [];
   return [...new Set(tutti.map((x) => x.toLowerCase()))].filter((x) => x !== io && x !== m.fromEmail);
 }
+
+// ---------- Corpo della mail: testo semplice, oppure testo + HTML con la firma ricca ----------
+export const b64 = (s) => { let bin = ''; new TextEncoder().encode(s).forEach((c) => (bin += String.fromCharCode(c))); return btoa(bin); };
+const righe76 = (s) => s.replace(/.{1,76}/g, '$&\r\n').trimEnd();
+const escHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// firmaHtml: la firma di Gmail (già pulita). immagine: { tipo: 'image/png', dati: base64 }.
+// La firma ricca si usa solo se il testo finisce ancora con la firma: se l'utente l'ha tolta, parte il testo così com'è.
+export function corpoMime(testo, { firma = '', firmaHtml = '', immagine = null } = {}) {
+  const f = firma.trim(), t = testo.trimEnd();
+  const semplice = ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', righe76(b64(testo))];
+  if (!(firmaHtml || immagine) || !f || !t.endsWith(f)) return semplice;
+  const prima = escHtml(t.slice(0, -f.length)).replace(/\n/g, '<br>');
+  const img = immagine ? '<br><img src="cid:firma-pilu" alt="" style="max-width:240px;max-height:96px">' : '';
+  const html = `<div dir="ltr">${prima}${firmaHtml || escHtml(f).replace(/\n/g, '<br>')}${img}</div>`;
+  const id = Math.random().toString(36).slice(2, 12);
+  const alt = [`Content-Type: multipart/alternative; boundary="alt-${id}"`, '',
+    `--alt-${id}`, ...semplice, `--alt-${id}`, 'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', righe76(b64(html)), `--alt-${id}--`];
+  if (!immagine) return alt;
+  const est = immagine.tipo.split('/')[1] === 'jpeg' ? 'jpg' : immagine.tipo.split('/')[1];
+  return [`Content-Type: multipart/related; boundary="rel-${id}"`, '', `--rel-${id}`, ...alt, `--rel-${id}`,
+    `Content-Type: ${immagine.tipo}; name="firma.${est}"`, 'Content-Transfer-Encoding: base64', 'Content-ID: <firma-pilu>',
+    `Content-Disposition: inline; filename="firma.${est}"`, '', righe76(immagine.dati), `--rel-${id}--`];
+}

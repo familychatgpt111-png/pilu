@@ -71,3 +71,20 @@ test('promozioni senza scadenza, "entro oggi" nelle cose da fare', () => {
   const mail = { id: 'm', from: 'Sara <sara@x.it>', fromEmail: 'sara@x.it', subject: 'Documenti', snippet: 'Puoi mandarmi entro oggi le schede?', labels: [] };
   assert.match(attivita(mail, oggi).testo, /entro oggi$/);
 });
+
+test('firma: semplice, con firma di Gmail, con immagine', async () => {
+  const { corpoMime } = await import('./rules.js');
+  const dec = (r) => Buffer.from(r.join('\n').split('\n\n').pop().replace(/\s/g, ''), 'base64').toString();
+  const testo = 'Ciao Sara,\n\nte le mando oggi.\n\nA presto,\nMarco Rossi';
+  assert.match(corpoMime(testo)[0], /text\/plain/);
+  const g = corpoMime(testo, { firma: 'Marco Rossi', firmaHtml: '<b>Marco Rossi</b>' });
+  assert.match(g[0], /multipart\/alternative/);
+  const html = Buffer.from(g[g.indexOf('Content-Type: text/html; charset=UTF-8') + 3].replace(/\s/g, ''), 'base64').toString();
+  assert.match(html, /te le mando oggi\.<br><br>A presto,<br><b>Marco Rossi<\/b><\/div>$/);
+  const i = corpoMime(testo, { firma: 'Marco Rossi', immagine: { tipo: 'image/png', dati: 'iVBORw0KGgo=' } });
+  assert.match(i[0], /multipart\/related/);
+  assert.ok(i.includes('Content-ID: <firma-pilu>'));
+  // firma tolta dal testo: parte semplice
+  assert.match(corpoMime('Ciao, ok.', { firma: 'Marco Rossi', firmaHtml: '<b>x</b>' })[0], /text\/plain/);
+  assert.equal(dec(corpoMime('Ciao, ok.')), 'Ciao, ok.');
+});
