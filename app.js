@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=58';
-import * as ms from './outlook.js?v=58';
-import * as ai from './gemini.js?v=58';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=58';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=59';
+import * as ms from './outlook.js?v=59';
+import * as ai from './gemini.js?v=59';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=59';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -542,7 +542,7 @@ async function avvia({ conIntro = true } = {}) {
     localStorage.setItem(CHIAVE_ULTIMO, attivo);
     ultimoAggiornamento = Date.now();
     disegna();
-    giudicaAI().then(faiPunto);
+    giudicaAI().then(() => { faiPunto(); riassumiImportanti(); });
     if (leggi('auto', false)) { preparaBozze(messaggi); avviaAuto(); }
     if (inSospeso) setTimeout(riapriSospeso, 600);
     setTimeout(cercaFuoriPosto, DEMO ? 1200 : 2000);
@@ -661,7 +661,7 @@ function riga(m, i, conMotivo) {
     <div>
       <div class="mail-testa"><span class="mail-da">${esc(nome(m))}</span>${leggi('bozze', {})[m.id] ? '<span class="bozza-pronta">Bozza pronta</span>' : ''}<span class="ora">${ora(m.date)}</span></div>
       <p class="mail-oggetto">${esc(m.subject || '(senza oggetto)')}</p>
-      ${(() => { const r = riassuntoMail(m, corpi.get(m.id) || m.corpo || ''); return r.daFare ? `<p class="mail-fare">${icona('freccia')}${esc(r.fare)}</p>` : `<p class="mail-anteprima">${esc(m.snippet)}</p>`; })()}
+      ${(() => { const r = aiDi(m.id) || riassuntoMail(m, corpi.get(m.id) || m.corpo || ''); return r.daFare ? `<p class="mail-fare">${icona('freccia')}${esc(r.fare)}</p>` : `<p class="mail-anteprima">${esc(m.snippet)}</p>`; })()}
       ${conMotivo ? motivi({ motivi: m.motivi?.slice(0, 2) }) : ''}
     </div></li>`;
 }
@@ -995,6 +995,24 @@ async function apriRiassunto() {
 const riassuntiAI = new Map();
 const aiInCorso = new Set();
 const aiDi = (id) => riassuntiAI.get(id) || leggi('ai', {})[id] || null;
+// Gemini riassume subito le mail che contano, non solo quella che apri: così liste e riassunto di oggi sono intelligenti.
+let riassumendo = false;
+async function riassumiImportanti() {
+  if (!AI_GUARDIANO || riassumendo) return;
+  const g = leggi('giudizi', {}), per = attivo;
+  const da = riassunto(messaggi, leggi('persone', []), new Date(), g).ordinati
+    .filter((m) => !isNewsletter(m) && !aiDi(m.id) && g[m.id]?.voto !== 0 && Date.now() - m.date < 7 * 864e5).slice(0, 8);
+  if (!da.length) return;
+  riassumendo = true;
+  try {
+    for (const m of da) {
+      if (attivo !== per || Date.now() < pausaAI) break;
+      const testo = await corpoMail(m).catch(() => m.snippet);
+      await chiediAI(m, testo);
+    }
+  } finally { riassumendo = false; }
+  if (attivo === per && aperta === null) disegna();
+}
 async function chiediAI(m, testo) {
   if (!AI_GUARDIANO || aiDi(m.id) || aiInCorso.has(m.id) || isNewsletter(m)) return;
   const per = attivo;
@@ -1834,7 +1852,9 @@ function apriBozza(id, k) {
   const opz = { tono, mioNome: mioNome() };
   $('bozzaNota').textContent = leggi('firma', '') ? 'Controlla il testo: puoi cambiarlo come vuoi prima di inviare.' : 'Controlla il testo prima di inviare. La firma la puoi cambiare in Impostazioni.';
   $('bozzaTesto').value = k === -5 ? componi(m, aiDi(m.id)?.risposta || '', opz) : k === -4 ? sollecito(m, opz) : k === -2 ? leggi('bozze', {})[m.id]?.testo || '' : k >= 0 ? suggerimenti(m, opz)[k]?.testo || '' : componi(m, '', opz);
-  $('bozzaAiuti').hidden = !AI_GUARDIANO;
+  $('detta').hidden = !riconoscitore();
+  $('bozzaAiuti').querySelectorAll('[data-sistema]').forEach((b) => { b.hidden = !AI_GUARDIANO; });
+  $('bozzaAiuti').hidden = !AI_GUARDIANO && !riconoscitore();
   mostraBozza();
   const t = $('bozzaTesto');
   if (k < 0 && k !== -4 && k !== -5) { const pos = t.value.indexOf('\n\n') + 2; t.setSelectionRange(pos, pos); }
@@ -1857,6 +1877,35 @@ $('bozzaAiuti').onclick = async (e) => {
   finally { bottoni.forEach((x) => (x.disabled = false)); b.textContent = etichetta; }
 };
 
+// Dettatura: il riconoscimento vocale del browser scrive dove c'è il cursore. Gratis, niente da installare.
+const riconoscitore = () => window.SpeechRecognition || window.webkitSpeechRecognition;
+let ascolto = null;
+function inserisciDettato(t, detto) {
+  const p = t.selectionStart ?? t.value.length, prima = t.value.slice(0, p);
+  const maiuscola = !prima.trim() || /[.!?]\s*$|\n\s*$/.test(prima);
+  const pezzo = (prima && !/\s$/.test(prima) ? ' ' : '') + (maiuscola ? detto.charAt(0).toUpperCase() + detto.slice(1) : detto);
+  t.value = prima + pezzo + t.value.slice(p);
+  t.selectionStart = t.selectionEnd = p + pezzo.length;
+}
+$('detta').onclick = () => {
+  if (ascolto) return ascolto.stop();
+  const R = riconoscitore(), b = $('detta'), t = $('bozzaTesto');
+  if (!R) return;
+  const r = new R();
+  r.lang = 'it-IT'; r.continuous = true; r.interimResults = false;
+  r.onresult = (e) => {
+    const detto = [...e.results].slice(e.resultIndex).filter((x) => x.isFinal).map((x) => x[0].transcript).join(' ').trim();
+    if (detto) inserisciDettato(t, detto);
+  };
+  r.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') avviso('Per dettare serve il permesso del microfono'); else if (e.error !== 'no-speech' && e.error !== 'aborted') avviso('Non riesco a sentire: riprova'); };
+  r.onend = () => { ascolto = null; b.classList.remove('ascolta'); b.textContent = 'Detta a voce'; };
+  ascolto = r;
+  b.classList.add('ascolta'); b.textContent = 'Ti ascolto… tocca per fermare';
+  t.focus();
+  try { r.start(); } catch { r.onend(); }
+};
+
+$('finestraBozza').addEventListener('close', () => ascolto?.stop());
 $('finestraBozza').onclose = async () => {
   if ($('finestraBozza').returnValue !== 'invia' || !inRisposta) return;
   const m = inRisposta, testo = $('bozzaTesto').value;

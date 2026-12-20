@@ -12,13 +12,13 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="style.css?v=58">
+  <link rel="stylesheet" href="style.css?v=59">
   <!-- tutti i pezzi di Pilù scaricati insieme, non uno dopo l'altro -->
-  <link rel="modulepreload" href="app.js?v=58">
-  <link rel="modulepreload" href="rules.js?v=58">
-  <link rel="modulepreload" href="outlook.js?v=58">
-  <link rel="modulepreload" href="config.js?v=58">
-  <link rel="modulepreload" href="gemini.js?v=58">
+  <link rel="modulepreload" href="app.js?v=59">
+  <link rel="modulepreload" href="rules.js?v=59">
+  <link rel="modulepreload" href="outlook.js?v=59">
+  <link rel="modulepreload" href="config.js?v=59">
+  <link rel="modulepreload" href="gemini.js?v=59">
   <link rel="preload" href="piccio.svg" as="fetch" crossorigin>
   <script src="https://accounts.google.com/gsi/client" async></script>
 </head>
@@ -108,7 +108,7 @@
       <p id="bozzaA" class="meta"></p>
       <label id="bozzaCopia" class="copia" hidden><input id="bozzaTutti" type="checkbox"><span>Rispondi a tutti: metti in copia anche <b id="bozzaCopiaChi"></b></span></label>
       <textarea id="bozzaTesto" rows="11" aria-label="Testo della risposta"></textarea>
-      <p id="bozzaAiuti" class="aiuti" hidden><button type="button" class="chip neutro" data-sistema="corto">Più corto</button><button type="button" class="chip neutro" data-sistema="gentile">Più gentile</button><button type="button" class="chip neutro" data-sistema="corretto">Correggi</button></p>
+      <p id="bozzaAiuti" class="aiuti" hidden><button type="button" class="chip neutro" id="detta" hidden>Detta a voce</button><button type="button" class="chip neutro" data-sistema="corto">Più corto</button><button type="button" class="chip neutro" data-sistema="gentile">Più gentile</button><button type="button" class="chip neutro" data-sistema="corretto">Correggi</button></p>
       <p id="bozzaConsiglio" class="consiglio" data-icona="luna" hidden><span></span></p>
       <p id="bozzaNota" class="sec piccolo">Controlla il testo: puoi cambiarlo come vuoi prima di inviare.</p>
       <div class="azioni">
@@ -171,6 +171,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=58"></script>
+  <script type="module" src="app.js?v=59"></script>
 </body>
 </html>

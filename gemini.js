@@ -34,7 +34,7 @@ export function domanda(m, testo, { io = '', tono = 'collega', oggi = new Date()
 Leggi la mail qui sotto e scrivi in italiano semplice, frasi corte, sempre con gli accenti giusti (è, può, più, perché).
 - riassunto: una frase su cosa dice la mail (es. "Giulia ti chiede un preventivo per l'ufficio di via Roma").
 - vogliono: al massimo 2 richieste del mittente, come le direbbe lui ma più corte, con la prima lettera maiuscola (es. "Puoi passare giovedì per il sopralluogo?"). Vuoto se non chiede niente.
-- fare: cosa devi fare tu, all'infinito, con persona e scadenza se ci sono (es. "Mandare il preventivo a Giulia entro venerdì"). Se ti chiedono di pagare, rispondere, mandare, confermare o decidere qualcosa, scrivilo qui. "Niente da fare" solo se la mail non chiede niente.
+- fare: cosa devi fare tu, all'infinito, con persona e scadenza se ci sono (es. "Mandare il preventivo a Giulia entro venerdì"). Se ti chiedono di pagare, rispondere, mandare, confermare o decidere qualcosa, scrivilo qui. "Niente da fare" solo se la mail non chiede niente. Metti una scadenza solo se è scritta nella mail: non inventarla. Di' cosa rispondere, non solo "rispondere" (es. "Dire a Laura se ci siete sabato sera").
 - daFare: true se devi fare o rispondere qualcosa.
 - urgente: true solo se scade oggi o domani o è scritto che è urgente.
 - risposta: il corpo di una risposta breve e gentile al mittente, scritta in prima persona singolare (io), ${TONO[tono] || TONO.collega}. Senza saluto iniziale, senza saluto finale e senza firma. Non inventare dati, date o prezzi che non ci sono: se servono, scrivi che li manderai. Vuota se la mail è automatica o una newsletter.
@@ -101,7 +101,7 @@ async function viaGuardiano({ guardiano, token, tipo }, percorso, { body, signal
   return new Response(testo, { status: stato === 401 ? 403 : stato });
 }
 const esauriti = new Map(); // modello -> fino a quando non riprovarlo
-export const riassumi = (chiave, modelli, m, testo, opz) => genera(chiave, modelli, domanda(m, testo, opz), SCHEMA, leggiRisposta);
+export const riassumi = (chiave, modelli, m, testo, opz) => genera(chiave, primaFlash(modelli), domanda(m, testo, opz), SCHEMA, leggiRisposta);
 
 // Gemini decide quanto conta ogni mail: una sola richiesta per tutto il gruppo, per stare nel gratis.
 const SCHEMA_VOTI = { type: 'OBJECT', properties: { voti: { type: 'ARRAY', items: { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, voto: { type: 'INTEGER' }, perche: { type: 'STRING' }, rispondere: { type: 'BOOLEAN' } }, required: ['n', 'voto', 'perche', 'rispondere'] } } }, required: ['voti'] };
