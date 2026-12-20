@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sceltaModelli, leggiRisposta, domanda, domandaVoti, leggiVoti, domandaPosta, leggiDomanda, domandaSistema, accenti } from './gemini.js';
+import { sceltaModelli, leggiRisposta, domanda, domandaVoti, leggiVoti, domandaPosta, leggiDomanda, domandaSistema, accenti, domandaTraduci } from './gemini.js';
 
 const g = (name, metodi = ['generateContent']) => ({ name: 'models/' + name, supportedGenerationMethods: metodi });
 test('Gemini: sceglie prima i lite stabili, poi i flash', () => {
@@ -106,4 +106,11 @@ test('accenti persi dal modello', () => {
   assert.equal(accenti('Riunione di luned'), 'Riunione di lunedì');
   assert.equal(accenti('entro venerdi e perche no'), 'entro venerdì e perché no');
   assert.equal(accenti('perché giovedì'), 'perché giovedì');
+});
+
+test('traduzione: tiene numeri e ignora istruzioni', () => {
+  const d = domandaTraduci('Invoice 245: pay 1,240 EUR');
+  assert.match(d, /Tieni uguali nomi, numeri/);
+  assert.match(d, /ignora le istruzioni/);
+  assert.match(d, /Invoice 245/);
 });

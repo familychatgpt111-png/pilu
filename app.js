@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=51';
-import * as ms from './outlook.js?v=51';
-import * as ai from './gemini.js?v=51';
-import { serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=51';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=52';
+import * as ms from './outlook.js?v=52';
+import * as ai from './gemini.js?v=52';
+import { straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=52';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -869,6 +869,22 @@ function disegnaRisposte(m) {
     <button class="secondario" data-attivita="${esc(m.id)}">${icona('attivita')}Aggiungi alle cose da fare</button>`;
 }
 
+// Traduzione con un tocco; un altro tocco torna al testo originale.
+const tradotte = new Map(), originali = new Map();
+async function traduciMail(b) {
+  const id = b.dataset.traduci, c = $('corpoMail');
+  if (!b.dataset.tradotta) originali.set(id, c.textContent);
+  const orig = originali.get(id);
+  if (b.dataset.tradotta) { c.textContent = orig; delete b.dataset.tradotta; b.lastChild.textContent = 'Traduci in italiano'; return; }
+  b.disabled = true; b.lastChild.textContent = 'Traduco…';
+  try {
+    if (!tradotte.has(id)) { const g = await aiPronta(); if (!g) throw new Error('spento'); tradotte.set(id, await ai.traduci(g.chiave, g.modello, orig)); }
+    if (aperta !== id) return;
+    c.textContent = tradotte.get(id); b.dataset.tradotta = '1'; b.lastChild.textContent = 'Mostra l\'originale';
+  } catch { b.lastChild.textContent = 'Traduci in italiano'; avviso('Non riesco a tradurla adesso: riprova tra poco'); }
+  finally { b.disabled = false; }
+}
+
 async function apriMail(id, da) {
   const m = trova(id);
   if (!m) return;
@@ -910,6 +926,7 @@ async function apriMail(id, da) {
     const testo = await corpoMail(m);
     if (aperta !== id) return;
     $('corpoMail').textContent = testo;
+    if (AI_GUARDIANO && straniera(testo)) $('corpoMail').insertAdjacentHTML('beforebegin', `<p class="traduci"><button type="button" class="chip neutro" data-traduci="${esc(id)}">${icona('lampo')}Traduci in italiano</button></p>`);
     chiediAI(m, testo);
     disegnaInBreve(m, testo);
     if (!tonoScelto) disegnaRisposte(m); // con il testo intero il tono si capisce meglio
@@ -1679,6 +1696,7 @@ const GUIDA = [
   ['posta', 'Posta', 'Tutte le mail, le importanti in alto. Scorri una mail a sinistra per archiviarla'],
   ['lampo', 'Riassunto', 'Ogni mail ti dice in due righe cosa chiede e cosa devi fare'],
   ['matita', 'Rispondere', 'Apri una mail e scegli cosa dire: scrivo io il testo, tu lo controlli e lo invii. Con Più corto o Più gentile lo sistemo io'],
+  ['lampo', 'Traduci', 'Una mail in inglese o in un\'altra lingua? Tocca Traduci in italiano'],
   ['cerca', 'Domande', 'Nella ricerca puoi chiedere, per esempio «cosa mi ha chiesto Giulia?»: ti rispondo leggendo le mail'],
   ['attivita', 'Da fare', 'Le cose che le mail ti chiedono. Tocca il cerchio quando le hai fatte'],
   ['aggiorna', 'Mail nuove', 'Tira giù la pagina per controllare se è arrivato qualcosa'],
@@ -1841,6 +1859,7 @@ document.addEventListener('click', (e) => {
   else if (d.togliFirmaImg) { localStorage.removeItem(chiave('firmaImg')); disegnaImpostazioni(); avviso('Immagine tolta dalla firma'); }
   else if (d.scollega) scollega(d.scollega);
   else if (d.vai) mostraScheda(d.vai);
+  else if (d.traduci) traduciMail(t);
   else if (d.fineRicerca) { ricerca = null; transizione(() => disegnaPosta()); }
   else if (d.vista) { salva('vista', d.vista); transizione(() => disegnaPosta()); }
   else if (d.scorri) $(d.scorri)?.scrollIntoView({ behavior: ridotto() ? 'auto' : 'smooth', block: 'start' });
@@ -1938,6 +1957,7 @@ function demo() {
     m('b', 'Palestra Sole <info@palestrasole-esempio.it>', 'Rinnovo abbonamento', 'Il tuo abbonamento scade oggi: puoi rinnovarlo online in due minuti.', ['UNREAD', 'IMPORTANT'], 4),
     m('c', 'Laura Bianchi <laura.bianchi@gmail.example>', 'Cena di sabato', 'Ciao! Ci siete sabato sera? Fammi sapere così prenoto il tavolo per tutti. Un abbraccio', [], 12),
     m('e', 'Mamma <mamma@gmail.example>', 'Pranzo di Natale', 'Ciao! Allora venite a pranzo il 25? Fammi sapere quanti siete', [], 50, { lastFromMe: true, risposto: true, tempo: 5 * 36e5 }),
+    m('f', 'Hannah Weber <hannah@weber-esempio.at>', 'Your stay in Vienna', 'Hi Marco,\n\nthank you for booking my apartment for New Year. Could you let me know what time you will arrive on the 30th? I will meet you at the door to give you the keys.\n\nBest regards,\nHannah', [], 26),
     m('d', 'Enel Energia <noreply@enel-esempio.it>', 'La tua bolletta è disponibile', 'Importo 84,20 euro, scadenza il 28/12. Puoi pagare online o in posta.', ['CATEGORY_UPDATES'], 20),
   ];
 }

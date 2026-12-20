@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { soloGrazie, serveRisposta, trovaScadenza, scadeOggi, priorita, riassunto, attivita, bozza, aspettaRisposta, suggerimenti, registro, componi, consiglioOrario, altriDestinatari } from './rules.js';
+import { straniera, soloGrazie, serveRisposta, trovaScadenza, scadeOggi, priorita, riassunto, attivita, bozza, aspettaRisposta, suggerimenti, registro, componi, consiglioOrario, altriDestinatari } from './rules.js';
 
 const oggi = new Date(2026, 11, 16); // mercoledi 16 dicembre 2026
 const mail = (o) => ({ id: '1', from: 'Mario Rossi <mario@rossi.it>', fromEmail: 'mario@rossi.it', subject: '', snippet: '', labels: [], date: 0, unsubscribe: false, lastFromMe: false, ...o });
@@ -198,4 +198,11 @@ test('a un grazie non si risponde', () => {
   assert.equal(serveRisposta({ ...m('Ci vediamo?'), lastFromMe: true }, { voto: 3, rispondere: true }), false);
   assert.equal(serveRisposta(m('Ecco il file'), { voto: 2, rispondere: true }), true);
   assert.equal(serveRisposta(m('Ci vediamo?'), { voto: 2 }), true);
+});
+
+test('riconosce le mail in altre lingue', () => {
+  assert.equal(straniera('Hi Marco, thanks for your order. Your package will arrive on Monday, please let us know if you have any questions.'), true);
+  assert.equal(straniera('Ciao Marco, grazie per l\'ordine. Il pacco arriva lunedì, fammi sapere se hai domande o se serve altro.'), false);
+  assert.equal(straniera('Hola Marco, gracias por tu pedido. Tu paquete llegará el lunes, avísanos si tienes alguna pregunta.'), true);
+  assert.equal(straniera('Ok grazie'), false);
 });

@@ -377,3 +377,11 @@ export function efficienza(messaggi) {
   const livello = voto >= 90 ? 'Campione della posta' : voto >= 75 ? 'Molto bravo' : voto >= 60 ? 'Bravo' : voto >= 40 ? 'Puoi fare meglio' : 'Hai parecchie mail arretrate';
   return { chiedevano, risposte: risposte.length, inAttesa, perc, tempoMedio, entroGiorno: tempi.filter((t) => t <= 864e5).length, voto, livello };
 }
+
+// Mail scritta in un'altra lingua? Conta le parole comuni italiane: se sono quasi assenti in un testo lungo, è straniera.
+const PAROLE_IT = new Set('il lo la i gli le di del della che e è non per con un una sono ho hai ti mi ci si come anche grazie ciao buongiorno saluti questo questa ma più se da al alla nel nella'.split(' '));
+export function straniera(t) {
+  const parole = String(t || '').toLowerCase().match(/[a-zàèéìòù']+/g) || [];
+  if (parole.length < 12) return false;
+  return parole.filter((w) => PAROLE_IT.has(w)).length / parole.length < 0.06;
+}
