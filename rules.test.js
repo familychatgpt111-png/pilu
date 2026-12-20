@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { trovaScadenza, scadeOggi, priorita, riassunto, attivita, bozza, aspettaRisposta, suggerimenti, registro, componi, consiglioOrario, altriDestinatari } from './rules.js';
+import { soloGrazie, serveRisposta, trovaScadenza, scadeOggi, priorita, riassunto, attivita, bozza, aspettaRisposta, suggerimenti, registro, componi, consiglioOrario, altriDestinatari } from './rules.js';
 
 const oggi = new Date(2026, 11, 16); // mercoledi 16 dicembre 2026
 const mail = (o) => ({ id: '1', from: 'Mario Rossi <mario@rossi.it>', fromEmail: 'mario@rossi.it', subject: '', snippet: '', labels: [], date: 0, unsubscribe: false, lastFromMe: false, ...o });
@@ -184,4 +184,18 @@ test('il voto di Gemini sposta la mail e porta il suo motivo', () => {
   assert.equal(priorita(base, [], new Date(), { voto: 0, perche: '' }).punti - senza.punti, -3);
   const r = riassunto([{ ...base, id: 'b' }, base], [], new Date(), { a: { voto: 3, perche: 'x' } });
   assert.equal(r.ordinati[0].id, 'a');
+});
+
+test('a un grazie non si risponde', () => {
+  const m = (snippet, subject = 'Re: documenti') => ({ from: 'Sara <s@x.it>', fromEmail: 's@x.it', subject, snippet, labels: [], date: Date.now() });
+  assert.equal(aspettaRisposta(m('Grazie mille per la conferma, a presto!')), false);
+  assert.equal(soloGrazie(m('Perfetto, ricevuto. Grazie')), true);
+  assert.equal(aspettaRisposta(m('Grazie! Puoi mandarmi anche il listino?')), true);
+  // nel dubbio resta: una domanda importante non sparisce da Da rispondere
+  assert.equal(serveRisposta(m('Ci vediamo?'), { voto: 2, rispondere: false }), true);
+  assert.equal(serveRisposta(m('Ci vediamo?'), { voto: 1, rispondere: false }), false);
+  assert.equal(serveRisposta(m('Grazie, tutto chiaro'), { voto: 2, rispondere: false }), false);
+  assert.equal(serveRisposta({ ...m('Ci vediamo?'), lastFromMe: true }, { voto: 3, rispondere: true }), false);
+  assert.equal(serveRisposta(m('Ecco il file'), { voto: 2, rispondere: true }), true);
+  assert.equal(serveRisposta(m('Ci vediamo?'), { voto: 2 }), true);
 });

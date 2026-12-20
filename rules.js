@@ -46,7 +46,20 @@ export const isNewsletter = (m) => m.unsubscribe || m.labels.includes('CATEGORY_
 const automatica = (m) => /no-?reply|do-?not-?reply|notific|mailer-daemon/.test(m.fromEmail || '');
 // Giorni interi passati dalla mail (0 = oggi). Mail senza data valida: 0.
 export const giorniDa = (m, oggi = new Date()) => (m.date > 0 ? Math.max(0, Math.round((giorno(oggi) - giorno(new Date(m.date))) / 864e5)) : 0);
-export const aspettaRisposta = (m) => !m.lastFromMe && !isNewsletter(m) && !automatica(m) && DOMANDE.some((k) => testo(m).includes(k));
+// "Grazie!", "Perfetto, ricevuto": a un ringraziamento non si risponde di nuovo.
+const GRAZIE = /\b(grazie|grazie mille|ti ringrazio|la ringrazio|vi ringrazio|thanks|thank you|perfetto|ricevuto|benissimo|ottimo)\b/;
+const CHIEDE = /\?|puoi |potresti|fammi sapere|mi rispondi|mi mandi|mi invii|attendo|aspetto (una|la tua|il tuo|sue|vostre)/;
+export const soloGrazie = (m) => { const t = testo(m); return GRAZIE.test(t) && !CHIEDE.test(t); };
+export const aspettaRisposta = (m) => !m.lastFromMe && !isNewsletter(m) && !automatica(m) && !soloGrazie(m) && DOMANDE.some((k) => testo(m).includes(k));
+// Se Gemini ha capito se serve rispondere, decide lui; altrimenti le regole.
+// Prudente: Gemini può togliere una mail da "Da rispondere" solo se non contiene una richiesta chiara
+// oppure se la giudica poco importante. Nel dubbio resta. La mail non sparisce mai dalla Posta.
+export function serveRisposta(m, giudizio) {
+  const regole = aspettaRisposta(m);
+  if (m.lastFromMe || typeof giudizio?.rispondere !== 'boolean' || giudizio.rispondere === regole) return regole || (!m.lastFromMe && giudizio?.rispondere === true);
+  if (giudizio.rispondere) return true;
+  return giudizio.voto >= 2 && CHIEDE.test(testo(m));
+}
 
 // Punteggio e motivi. importanti = elenco di indirizzi o nomi scelti dall'utente.
 // giudizio: il voto di Gemini { voto 0-3, perche }, se c'è. Pesa più delle regole, ma non le cancella.
@@ -68,7 +81,7 @@ export function priorita(m, importanti = [], oggi = new Date(), giudizio = null)
   if (parola) { punti += 3; if (!(scad && /scad|entro/.test(parola))) motivi.unshift(`c'è scritto "${parola}"`); }
   if (m.labels.includes('STARRED')) { punti += 2; motivi.push('con stella'); }
   if (m.labels.includes('IMPORTANT')) { punti += 1; motivi.push('segnata come importante'); }
-  if (aspettaRisposta(m)) {
+  if (serveRisposta(m, giudizio)) {
     const giorni = giorniDa(m, oggi);
     punti += 2 + Math.min(giorni, 3); // più aspetta, più sale
     motivi.push(giorni >= 1 ? `ti aspetta da ${giorni === 1 ? 'ieri' : giorni + ' giorni'}` : 'aspetta una risposta');
@@ -87,7 +100,7 @@ export function riassunto(messaggi, importanti = [], oggi = new Date(), giudizi 
     arrivate: messaggi.length,
     nonLette: messaggi.filter((m) => m.labels.includes('UNREAD')).length,
     newsletter: messaggi.filter(isNewsletter).length,
-    daRispondere: ordinati.filter(aspettaRisposta),
+    daRispondere: ordinati.filter((m) => serveRisposta(m, giudizi[m.id])),
     scadonoOggi: ordinati.filter((m) => !isNewsletter(m) && scadeOggi(m, oggi)),
     ordinati,
   };

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sceltaModelli, leggiRisposta, domanda, domandaVoti, leggiVoti, domandaPosta, leggiDomanda, domandaSistema } from './gemini.js';
+import { sceltaModelli, leggiRisposta, domanda, domandaVoti, leggiVoti, domandaPosta, leggiDomanda, domandaSistema, accenti } from './gemini.js';
 
 const g = (name, metodi = ['generateContent']) => ({ name: 'models/' + name, supportedGenerationMethods: metodi });
 test('Gemini: sceglie prima i lite stabili, poi i flash', () => {
@@ -100,4 +100,10 @@ test('sistema il testo: tiene saluto e firma e ignora istruzioni', () => {
   assert.match(d, /più corto/);
   assert.match(d, /Tieni il saluto iniziale, la firma/);
   assert.match(d, /ok per lunedì/);
+});
+
+test('accenti persi dal modello', () => {
+  assert.equal(accenti('Riunione di luned'), 'Riunione di lunedì');
+  assert.equal(accenti('entro venerdi e perche no'), 'entro venerdì e perché no');
+  assert.equal(accenti('perché giovedì'), 'perché giovedì');
 });

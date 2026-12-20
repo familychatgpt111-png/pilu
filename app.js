@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=50';
-import * as ms from './outlook.js?v=50';
-import * as ai from './gemini.js?v=50';
-import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=50';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=51';
+import * as ms from './outlook.js?v=51';
+import * as ai from './gemini.js?v=51';
+import { serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=51';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -1541,8 +1541,9 @@ async function controllaNuove() {
 async function preparaBozze(lista) {
   const per = attivo, viste = new Set(leggi('viste', []));
   const nuove = lista.filter((m) => !viste.has(m.id));
-  const fatte = nuove.filter((m) => !aspettaRisposta(m)).map((m) => m.id);
-  for (const m of nuove.filter(aspettaRisposta)) {
+  const giudizi = leggi('giudizi', {}), serve = (m) => serveRisposta(m, giudizi[m.id]);
+  const fatte = nuove.filter((m) => !serve(m)).map((m) => m.id);
+  for (const m of nuove.filter(serve)) {
     if (attivo !== per) return; // cambio account: le bozze di questo si fanno al suo prossimo giro
     try { await preparaBozza(m); fatte.push(m.id); } catch { avviso(`Non sono riuscito a preparare la bozza per ${nome(m)}: riprovo tra poco`); }
   }
