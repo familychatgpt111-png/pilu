@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=55';
-import * as ms from './outlook.js?v=55';
-import * as ai from './gemini.js?v=55';
-import { straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=55';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=56';
+import * as ms from './outlook.js?v=56';
+import * as ai from './gemini.js?v=56';
+import { straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=56';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -549,7 +549,7 @@ async function avvia({ conIntro = true } = {}) {
     setTimeout(cercaAttese, DEMO ? 1600 : 5000); // dopo la ricerca fuori posto, per non sommare richieste a Gmail // dopo, così non si sommano troppe richieste a Gmail
     navigator.storage?.persist?.(); // chiede al browser di non cancellare da solo i dati salvati
     if (!localStorage.getItem('posta:guidaVista')) { localStorage.setItem('posta:guidaVista', '1'); setTimeout(apriGuida, 900); }
-    else if (leggi('riassuntoVisto', '') !== new Date().toDateString() && daFareOggi().length) setTimeout(() => { if (!document.querySelector('dialog[open]') && aperta === null) apriRiassunto(); }, 2600);
+    else if (!AI_GUARDIANO && leggi('riassuntoVisto', '') !== new Date().toDateString() && daFareOggi().length) setTimeout(() => { if (!document.querySelector('dialog[open]') && aperta === null) apriRiassunto(); }, 2600);
     else if (!localStorage.getItem('posta:permessiVisti')) { localStorage.setItem('posta:permessiVisti', '1'); setTimeout(apriPermessi, 900); }
     return true;
   } catch (e) {
@@ -715,13 +715,14 @@ function frasePilu(r, nuove) {
   return `${ciao} Niente di urgente oggi. Ti ho messo tutto in ordine`;
 }
 
+const puntoPronto = () => leggi('punto', {}).firma?.startsWith(new Date().toDateString());
 function puntoHtml() {
   const p = leggi('punto', {}), giorno = new Date().toDateString(), via = inutili();
   const testo = p.firma?.startsWith(giorno) ? p.testo : '';
   if (!testo && !via.length) return '';
   const chi = [...new Set(via.map((m) => nome(m)))].slice(0, 3).join(', ');
   return `<section class="punto">
-    ${testo ? `<h2>${icona('lampo')}Il punto di oggi</h2><p>${esc(testo)}</p>` : ''}
+    ${testo ? `<h2>${icona('lampo')}Il punto di oggi</h2><p>${esc(testo)}</p>${daFareOggi().length ? `<button type="button" class="link punto-lista" data-riassunto="1">Vedi chi ti chiede cosa${icona('freccia')}</button>` : ''}` : ''}
     ${via.length ? `<div class="pulizia"><span><b>${via.length === 1 ? 'Una mail non ti serve' : `${via.length} mail non ti servono`}</b><small>${esc(chi)}${via.length > 3 ? ' e altre' : ''}</small></span><button type="button" class="secondario" data-pulizia="1">${icona('archivia')}Archivia</button></div>` : ''}
   </section>`;
 }
@@ -732,14 +733,9 @@ function disegnaOggi(r) {
   $('oggi').innerHTML = `
     ${piccio('saluta', frasePilu(r, nuove.length))}
     ${puntoHtml()}
-    <button class="riassumi" data-riassunto="1">${icona('lampo')}<span><b>Riassumimi la giornata</b><small>Chi ti chiede cosa, e cosa devi fare</small></span>${icona('freccia')}</button>
+    ${puntoPronto() ? '' : `<button class="riassumi" data-riassunto="1">${icona('lampo')}<span><b>Riassumimi la giornata</b><small>Chi ti chiede cosa, e cosa devi fare</small></span>${icona('freccia')}</button>`}
     <header class="testata"><h1>${esc(oggi.charAt(0).toUpperCase() + oggi.slice(1))}</h1><p class="sec">${esc(attivo)}${leggi('auto', false) ? ' · <span class="stato-auto">Risposta automatica attiva</span>' : ''}</p></header>
     ${sezioneFuoriPosto()}
-    <div class="numeri">
-      <button class="numero giallo" style="--i:0" data-vai="posta"><b data-conta="${nuove.length}">0</b><span>Mail nuove</span><small>${daLeggere ? `${daLeggere} ancora da leggere` : 'arrivate da ieri'}</small></button>
-      <button class="numero rosa" style="--i:1" data-scorri="sez-risposta"><b data-conta="${r.daRispondere.length}">0</b><span>Da rispondere</span><small>aspettano una tua risposta</small></button>
-      <button class="numero azzurro" style="--i:2" data-scorri="sez-scadenze"><b data-conta="${r.scadonoOggi.length}">0</b><span>Scadono oggi</span><small>cose da fare entro oggi</small></button>
-    </div>
     ${sezioneAttese()}
     <div class="colonne">
       <section id="sez-scadenze"><h2 class="sezione">Scade oggi</h2>${lista(r.scadonoOggi, vuoto('Niente in scadenza oggi', 'Nessuna mail chiede qualcosa per oggi'))}</section>
@@ -1017,7 +1013,7 @@ async function faiPunto() {
     if (!g) return;
     const mail = scelte.map((m) => ({ ...m, voto: g0[m.id]?.voto, testo: [aiDi(m.id)?.riassunto, m.snippet].filter(Boolean).join(' '),
       contesto: [m.risposto && 'hai già risposto', m.lastFromMe && "l'ultimo messaggio è tuo"].filter(Boolean).join(', ') }));
-    const testo = await ai.punto(g.chiave, g.modello, mail, { io: mioNome() || per, ignorabili: inutili().length });
+    const testo = await ai.punto(g.chiave, g.modello, mail, { io: mioNome() || per });
     if (attivo !== per) return;
     salva('punto', { firma, testo });
     if ($('oggi') && !$('oggi').hidden) disegna();

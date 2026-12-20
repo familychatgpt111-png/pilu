@@ -186,7 +186,7 @@ export const traduci = (chiave, modelli, testo) => genera(chiave, primaFlash(mod
 // Il punto della giornata: poche frasi su cosa conta davvero oggi, scritte come un assistente in carne e ossa.
 export function domandaPunto(mail, { io = '', oggi = new Date(), ignorabili = 0 } = {}) {
   return `Sei Pilù, l'assistente della posta${io ? ` di ${io}` : ''}. Oggi è ${oggi.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })}.
-Scrivi il punto della giornata: al massimo 3 frasi corte, italiano semplice, dai del tu, accenti giusti, niente saluti, niente elenchi.
+Scrivi il punto della giornata: al massimo 3 frasi corte e 40 parole in tutto, solo le 2 o 3 cose più importanti, italiano semplice, dai del tu, accenti giusti, niente saluti, niente elenchi.
 Prima le cose che contano davvero, con il nome della persona e cosa vuole o cosa devi fare (es. "Giulia aspetta il preventivo entro venerdì, e c'è una fattura di 1.240 € da pagare entro il 28.").
 Se una mail sembra un tentativo di truffa o un accesso sospetto all'account, avvisa in modo chiaro. Non inventare niente che non sia nelle mail.
 Se non c'è niente di importante, dillo in una frase tranquilla.${ignorabili ? ` Alla fine aggiungi che ${ignorabili} mail sono pubblicità o notifiche e si possono archiviare.` : ''}
