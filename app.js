@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=75';
-import * as ms from './outlook.js?v=75';
-import * as ai from './gemini.js?v=75';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=75';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=76';
+import * as ms from './outlook.js?v=76';
+import * as ai from './gemini.js?v=76';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=76';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -1151,7 +1151,7 @@ async function apriRiassunto() {
 // ---------- Riassunto e risposta più precisi con Gemini; se non risponde resta il riassunto semplice ----------
 const riassuntiAI = new Map();
 const aiInCorso = new Set();
-const aiDi = (id) => riassuntiAI.get(id) || leggi('ai', {})[id] || null;
+const aiDi = (id) => riassuntiAI.get(id) || leggi('ai2', {})[id] || null;
 // Gemini riassume subito le mail che contano, non solo quella che apri: così liste e riassunto di oggi sono intelligenti.
 let riassumendo = false;
 async function riassumiImportanti() {
@@ -1183,7 +1183,7 @@ async function chiediAI(m, testo, veloce = true) {
     const r = await ai.riassumi(g.chiave, g.modello, m, testo, { io: mioNome() || per, tono: tonoDi(m), veloce });
     riassuntiAI.set(m.id, r);
     // salvati per account (si cancellano con Scollega): riaprendo la mail non si rifà la richiesta
-    if (attivo === per) salva('ai', Object.fromEntries(Object.entries({ ...leggi('ai', {}), [m.id]: r }).slice(-80)));
+    if (attivo === per) salva('ai2', Object.fromEntries(Object.entries({ ...leggi('ai2', {}), [m.id]: r }).slice(-80)));
   } catch (e) {
     // niente avvisi: si vede il riassunto semplice. Limite finito o chiave sbagliata: pausa, poi si riprova.
     localStorage.setItem('pilu:erroreAI', JSON.stringify({ quando: Date.now(), cosa: e instanceof TypeError ? 'rete' : e.message || e.name }));

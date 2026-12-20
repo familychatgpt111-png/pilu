@@ -13,6 +13,7 @@ function doPost(e) {
     var d = JSON.parse(e.postData.contents);
     if (d.azione) return accessoGmail(d);
     var percorso = String(d.percorso || '');
+    console.log((d.tipo || '?') + ' ' + percorso.slice(0, 60));
     // solo l'elenco dei modelli e i riassunti: nient'altro passa
     if (percorso !== '/models?pageSize=200' && !/^\/models\/gemini-[\w.-]+:generateContent$/.test(percorso)) return risposta(400, 'percorso');
     if (String(d.corpo || '').length > 40000) return risposta(413, 'troppo lungo'); // una mail riassunta sta sotto i 15.000 caratteri
@@ -27,9 +28,16 @@ function doPost(e) {
       muteHttpExceptions: true,
     });
     var codice = r.getResponseCode();
-    // Gemini pieno o fuori servizio: risponde Groq, se c'è la sua chiave (GROQ_KEY nelle Proprietà dello script).
+    // Modello pieno o fuori servizio: prima gli altri Gemini veloci (misurati il 20/12), poi Groq se c'è la sua chiave (GROQ_KEY).
     if ((codice === 429 || codice >= 500) && d.corpo && percorso.indexOf(':generateContent') > 0) {
+      var altri = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'].filter(function (x) { return percorso.indexOf('/' + x + ':') < 0; });
+      for (var i = 0; i < altri.length; i++) {
+        var a = UrlFetchApp.fetch(GEMINI + '/models/' + altri[i] + ':generateContent', { method: 'post', contentType: 'application/json', headers: accesso(), payload: d.corpo, muteHttpExceptions: true });
+        console.log('pieno ' + codice + ', provo ' + altri[i] + ': ' + a.getResponseCode());
+        if (a.getResponseCode() === 200) return risposta(200, a.getContentText());
+      }
       var riserva = conRiserva(d.corpo);
+      console.log('riserva groq: ' + (riserva ? 'ok' : 'no'));
       if (riserva) return risposta(200, riserva);
     }
     return risposta(codice, r.getContentText());
@@ -71,6 +79,8 @@ function conta(chi, massimo) {
 }
 
 function risposta(stato, testo) {
+  // solo il tipo di accesso, il modello e l'esito: mai la mail né chi la legge
+  if (stato !== 200) console.log('esito ' + stato + ' ' + String(testo).slice(0, 120));
   return ContentService.createTextOutput(JSON.stringify({ stato: stato, testo: testo })).setMimeType(ContentService.MimeType.JSON);
 }
 
