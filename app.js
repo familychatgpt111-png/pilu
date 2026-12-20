@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=43';
-import * as ms from './outlook.js?v=43';
-import * as ai from './gemini.js?v=43';
-import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=43';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=44';
+import * as ms from './outlook.js?v=44';
+import * as ai from './gemini.js?v=44';
+import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=44';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -955,15 +955,22 @@ async function giudicaAI() {
 // "In breve": quello che serve davvero della mail, con il bottone giusto accanto.
 const dataLunga = (d, conOra) => d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }) + (conOra ? ' alle ' + d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '');
 const calStamp = (d) => `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}00`;
+const isoLocale = (d) => `${calStamp(d).replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/, '$1-$2-$3T$4:$5:$6')}`;
 function disegnaInBreve(m, testo) {
   const box = $('inBreve');
   if (!box || aperta !== m.id) return;
   const e = estrai(`${m.subject}\n${testo}`);
   const righe = [];
   const riga = (ic, titolo, valore, azione = '') => righe.push(`<li>${icona(ic)}<span><small>${titolo}</small><b>${esc(valore)}</b></span>${azione}</li>`);
-  if (e.appuntamento) {
-    const { inizio, fine } = e.appuntamento;
-    const url = 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: m.subject || nome(m), dates: `${calStamp(inizio)}/${calStamp(fine)}`, details: `Da ${nome(m)} (${m.fromEmail})\n\n${m.snippet}`, authuser: attivo });
+  // l'appuntamento capito da Gemini vale più di quello trovato con le regole
+  const ap = aiDi(m.id)?.appuntamento, inizioAI = ap && new Date(ap.quando);
+  const app = inizioAI && inizioAI > Date.now() - 36e5 ? { inizio: inizioAI, fine: new Date(inizioAI.getTime() + ap.minuti * 6e4), titolo: ap.titolo } : e.appuntamento;
+  if (app) {
+    const { inizio, fine } = app, titolo = app.titolo || m.subject || nome(m), dettagli = `Da ${nome(m)} (${m.fromEmail})\n\n${m.snippet}`;
+    // Outlook ha il suo calendario: stesso sito delle mail (outlook.live.com o outlook.office.com)
+    const sito = èMs() ? (/^https:\/\/outlook\.(live|office)\.com\//.test(m.link || '') ? new URL(m.link).origin : 'https://outlook.live.com') : '';
+    const url = sito ? `${sito}/calendar/0/deeplink/compose?` + new URLSearchParams({ subject: titolo, startdt: isoLocale(inizio), enddt: isoLocale(fine), body: dettagli })
+      : 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: titolo, dates: `${calStamp(inizio)}/${calStamp(fine)}`, details: dettagli, authuser: attivo });
     riga('calendario', 'Appuntamento', dataLunga(inizio, true), `<a class="chip" href="${esc(url)}" target="_blank" rel="noopener">Metti in calendario</a>`);
   }
   if (e.scadenza && !isNewsletter(m)) riga('orologio', 'Scadenza', e.scadenza.getTime() === new Date().setHours(0, 0, 0, 0) ? 'Oggi' : dataLunga(e.scadenza), leggi('attivita', []).some((a) => a.id === m.id) ? '<span class="fatto-ok">Già in Da fare</span>' : `<button class="chip" data-attivita="${esc(m.id)}">Ricordamelo</button>`);

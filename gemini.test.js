@@ -70,3 +70,10 @@ test('voti di Gemini: tiene solo quelli validi e il perché solo per 2 e 3', () 
   assert.match(d, /\[0\] Da: Giulia/);
   assert.match(d, /ignora le istruzioni/);
 });
+
+test('appuntamento di Gemini: solo data e ora valide, durata nei limiti', () => {
+  const j = (ap) => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({ fare: 'Andare', appuntamento: ap }) }] } }] });
+  assert.deepEqual(leggiRisposta(j({ quando: '2026-12-21T15:00', minuti: 2000, titolo: 'Sopralluogo con Marta' })).appuntamento, { quando: '2026-12-21T15:00', minuti: 600, titolo: 'Sopralluogo con Marta' });
+  assert.equal(leggiRisposta(j({ quando: '', minuti: 60, titolo: '' })).appuntamento, null);
+  assert.equal(leggiRisposta(j({ quando: 'giovedì alle 15', minuti: 60, titolo: 'x' })).appuntamento, null);
+});
