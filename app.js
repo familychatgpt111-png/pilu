@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=44';
-import * as ms from './outlook.js?v=44';
-import * as ai from './gemini.js?v=44';
-import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=44';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=45';
+import * as ms from './outlook.js?v=45';
+import * as ai from './gemini.js?v=45';
+import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=45';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -944,7 +944,7 @@ async function giudicaAI() {
     const voti = await ai.giudica(g.chiave, g.modello, da, { io: mioNome() || per });
     if (attivo !== per) return;
     const nuovi = { ...leggi('giudizi', {}) };
-    da.forEach((m, i) => { if (voti[i]) nuovi[m.id] = voti[i]; });
+    da.forEach((m, i) => { nuovi[m.id] = voti[i] || null; }); // anche senza voto: così non la richiedo a ogni apertura
     salva('giudizi', Object.fromEntries(Object.entries(nuovi).slice(-300)));
     disegna();
   } catch (e) {
