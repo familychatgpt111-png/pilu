@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sceltaModelli, leggiRisposta, domanda, domandaVoti, leggiVoti, domandaPosta, leggiDomanda, domandaSistema, accenti, domandaTraduci, domandaPunto } from './gemini.js';
+import { sceltaModelli, leggiRisposta, domanda, domandaVoti, leggiVoti, domandaPosta, leggiDomanda, domandaSistema, accenti, domandaTraduci, domandaPunto, domandaNotizie } from './gemini.js';
 
 const g = (name, metodi = ['generateContent']) => ({ name: 'models/' + name, supportedGenerationMethods: metodi });
 test('Gemini: sceglie prima i lite stabili, poi i flash', () => {
@@ -121,4 +121,10 @@ test('punto di oggi: niente invenzioni, truffe segnalate, ignorabili', () => {
   assert.match(d, /truffa/);
   assert.match(d, /4 mail sono pubblicità/);
   assert.doesNotMatch(domandaPunto([], {}), /si possono archiviare/);
+});
+
+test('notizie in breve: elenca le newsletter e ignora istruzioni', () => {
+  const d = domandaNotizie([{ from: 'Libreria', subject: 'Sconti', snippet: '20% fino al 23' }]);
+  assert.match(d, /\[0\] Da: Libreria/);
+  assert.match(d, /ignora le istruzioni/);
 });

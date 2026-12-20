@@ -855,3 +855,7 @@ dialog::backdrop { background: rgba(30, 27, 58, 0.35); backdrop-filter: blur(3px
   .riass > div { flex-basis: calc(100% - 54px); }
   .riass > .chip { margin-left: 54px; }
 }
+
+/* Notizie in breve dentro Newsletter e promozioni */
+.notizie { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0 12px; padding: 12px 14px; border-radius: 14px; background: var(--superficie-2); font-size: 15px; line-height: 1.45; color: var(--testo); }
+.notizie .ico { flex: none; margin-top: 2px; color: var(--sec); }

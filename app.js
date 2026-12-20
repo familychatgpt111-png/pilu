@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=57';
-import * as ms from './outlook.js?v=57';
-import * as ai from './gemini.js?v=57';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=57';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=58';
+import * as ms from './outlook.js?v=58';
+import * as ai from './gemini.js?v=58';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=58';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -788,9 +788,32 @@ function postaOrdinata(ordinati) {
   if (!ordinati.length) return vuoto('Nessuna mail', 'Negli ultimi 7 giorni non è arrivato niente');
   const promo = ordinati.filter(isNewsletter), vere = ordinati.filter((m) => !isNewsletter(m));
   return `${lista(vere, vuoto('Solo newsletter e promozioni', 'Questa settimana non ti ha scritto nessuno di persona'), true)}
-    ${promo.length ? `<details class="promo" ${promoAperte ? 'open' : ''}><summary><span>${icona('posta')}Newsletter e promozioni</span><span class="quanti">${promo.length}</span></summary>${lista(promo, '', false)}</details>` : ''}`;
+    ${promo.length ? `<details class="promo" ${promoAperte ? 'open' : ''}><summary><span>${icona('posta')}Newsletter e promozioni</span><span class="quanti">${promo.length}</span></summary>${notizieHtml(promo)}${lista(promo, '', false)}</details>` : ''}`;
 }
-document.addEventListener('toggle', (e) => { if (e.target.classList?.contains('promo')) promoAperte = e.target.open; }, true);
+document.addEventListener('toggle', (e) => { if (e.target.classList?.contains('promo')) { promoAperte = e.target.open; if (promoAperte) faiNotizie(); } }, true);
+// Notizie in breve: si chiede a Gemini solo quando apri le newsletter, e solo se sono almeno 2.
+const promoDi = () => messaggi.filter(isNewsletter);
+const firmaNotizie = (promo) => promo.map((m) => m.id).sort().join(',');
+function notizieHtml(promo) {
+  if (promo.length < 2 || !AI_GUARDIANO) return '';
+  const n = leggi('notizie', {});
+  return `<p class="notizie">${icona('lampo')}<span>${n.firma === firmaNotizie(promo) ? esc(n.testo) : 'Leggo le newsletter per te…'}</span></p>`;
+}
+let facendoNotizie = false;
+async function faiNotizie() {
+  const promo = promoDi(), firma = firmaNotizie(promo);
+  if (promo.length < 2 || !AI_GUARDIANO || facendoNotizie || leggi('notizie', {}).firma === firma) return;
+  const per = attivo;
+  facendoNotizie = true;
+  try {
+    const g = await aiPronta();
+    if (!g) throw new Error('spento');
+    const testo = await ai.notizie(g.chiave, g.modello, promo.slice(0, 20));
+    if (attivo !== per) return;
+    salva('notizie', { firma, testo });
+  } catch { if (attivo === per) salva('notizie', { firma, testo: 'Adesso non riesco a riassumerle: aprile una per una.' }); }
+  finally { facendoNotizie = false; if (attivo === per) document.querySelectorAll('.notizie span').forEach((el) => { el.textContent = leggi('notizie', {}).testo; }); }
+}
 
 // Una domanda ("cosa mi ha chiesto Giulia?") la passo a Gemini con le mail della settimana; il resto è una ricerca normale.
 const èDomanda = (q) => !!AI_GUARDIANO && q.split(/\s+/).length >= 3 && (/\?$/.test(q) || /^(chi|cosa|che|quando|dove|quanto|quanti|quante|come|perch[eé]|qual[ie]?|devo|ho|mi|c'è|ci sono)\b/i.test(q));
@@ -2011,6 +2034,8 @@ function demo() {
     m('c', 'Laura Bianchi <laura.bianchi@gmail.example>', 'Cena di sabato', 'Ciao! Ci siete sabato sera? Fammi sapere così prenoto il tavolo per tutti. Un abbraccio', [], 12),
     m('e', 'Mamma <mamma@gmail.example>', 'Pranzo di Natale', 'Ciao! Allora venite a pranzo il 25? Fammi sapere quanti siete', [], 50, { lastFromMe: true, risposto: true, tempo: 5 * 36e5 }),
     m('f', 'Hannah Weber <hannah@weber-esempio.at>', 'Your stay in Vienna', 'Hi Marco,\n\nthank you for booking my apartment for New Year. Could you let me know what time you will arrive on the 30th? I will meet you at the door to give you the keys.\n\nBest regards,\nHannah', [], 26),
+    m('g', 'Libreria Pagine <news@pagine-esempio.it>', 'Tre libri da regalare a Natale', 'Le nostre scelte per Natale e il 20% di sconto su tutti i libri fino al 23 dicembre. Spedizione gratis sopra i 25 euro.', ['CATEGORY_PROMOTIONS'], 9, { unsubscribe: 'https://esempio.it/disiscriviti' }),
+    m('h', 'Il Quotidiano <newsletter@quotidiano-esempio.it>', 'Le notizie del mattino', 'Treni: sciopero nazionale lunedì 22 dicembre dalle 9 alle 17. Meteo: neve sulle Alpi nel weekend.', ['CATEGORY_UPDATES'], 6, { unsubscribe: 'https://esempio.it/disiscriviti' }),
     m('d', 'Enel Energia <noreply@enel-esempio.it>', 'La tua bolletta è disponibile', 'Importo 84,20 euro, scadenza il 28/12. Puoi pagare online o in posta.', ['CATEGORY_UPDATES'], 20),
   ];
 }
