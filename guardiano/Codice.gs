@@ -64,8 +64,16 @@ function verifica(tipo, token) {
     var g = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(token), { muteHttpExceptions: true });
     if (g.getResponseCode() === 200) {
       var info = JSON.parse(g.getContentText());
-      if (info.aud === GOOGLE_CLIENT_ID || info.azp === GOOGLE_CLIENT_ID) chi = info.email || info.sub;
-    }
+      if (info.aud === GOOGLE_CLIENT_ID || info.azp === GOOGLE_CLIENT_ID) {
+        // Pilù chiede solo i permessi di Gmail: Google allora non mette email né sub, e l'indirizzo lo dà Gmail
+        chi = info.email || info.sub;
+        if (!chi) {
+          var pr = UrlFetchApp.fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile', { headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
+          if (pr.getResponseCode() === 200) chi = JSON.parse(pr.getContentText()).emailAddress;
+          else diario('profilo gmail ' + pr.getResponseCode());
+        }
+      } else diario('token di un altro client');
+    } else diario('tokeninfo ' + g.getResponseCode());
   } else if (tipo === 'ms') {
     var m = UrlFetchApp.fetch('https://graph.microsoft.com/v1.0/me?$select=id', { headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
     if (m.getResponseCode() === 200) chi = 'ms:' + JSON.parse(m.getContentText()).id;

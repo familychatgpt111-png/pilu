@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=80';
-import * as ms from './outlook.js?v=80';
-import * as ai from './gemini.js?v=80';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=80';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=81';
+import * as ms from './outlook.js?v=81';
+import * as ai from './gemini.js?v=81';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=81';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -58,7 +58,7 @@ let motivoAI = ''; // perché l'ultimo riassunto intelligente non è arrivato: s
 async function aiPronta() {
   if (!AI_GUARDIANO) return null;
   if (!navigator.onLine) { motivoAI = 'sei senza internet'; return null; }
-  if (Date.now() < pausaAI) { motivoAI = 'l\'AI è occupata, riprovo tra poco'; return null; }
+  if (Date.now() < pausaAI) { motivoAI ||= 'l\'AI è occupata, riprovo tra poco'; return null; }
   // all'apertura dopo ore l'accesso è scaduto: prima lo rinnovo, poi chiedo il riassunto (prima qui si rinunciava)
   const token = DEMO ? '' : tokenAttivo() || (await rinnovaMs(attivo));
   const chiave = { guardiano: AI_GUARDIANO, token, tipo: DEMO ? 'demo' : èMs() ? 'ms' : 'google' };
@@ -69,7 +69,7 @@ async function aiPronta() {
   if (!modello || Date.now() - Number(localStorage.getItem('pilu:modelliQuando') || 0) > 864e5) {
     try { modello = await ai.modelloPer(chiave); localStorage.setItem('pilu:modelli', modello); localStorage.setItem('pilu:modelliQuando', String(Date.now())); }
     catch (e) {
-      if (e.message === 'chiave') { pausaAI = Date.now() + 5 * 6e4; return null; }
+      if (e.message === 'chiave') { pausaAI = Date.now() + 2 * 6e4; motivoAI = 'l\'AI non riconosce il tuo accesso, riprovo tra poco'; return null; }
       modello ||= 'gemini-3.5-flash-lite,gemini-3.1-flash-lite';
     }
   }
@@ -1227,7 +1227,7 @@ async function chiediAI(m, testo, veloce = true) {
     localStorage.setItem('pilu:erroreAI', JSON.stringify({ quando: Date.now(), cosa: e instanceof TypeError ? 'rete' : e.message || e.name }));
     motivoAI = e.message === 'limite' ? 'l\'AI è occupata, riprovo tra poco' : e.message === 'chiave' ? 'l\'AI non riconosce il tuo accesso, riprovo tra poco' : e instanceof TypeError ? 'il servizio dei riassunti non risponde' : `errore (${e.message || e.name})`;
     if (e.message === 'limite') pausaAI = Date.now() + 2 * 6e4;
-    else if (e.message === 'chiave') { pausaAI = Date.now() + 60 * 6e4; localStorage.removeItem('pilu:modelli'); }
+    else if (e.message === 'chiave') { pausaAI = Date.now() + 2 * 6e4; localStorage.removeItem('pilu:modelli'); }
   } finally {
     aiInCorso.delete(m.id);
     // sempre, anche se l'AI non è partita: così «Sto leggendo la mail…» non resta mai sullo schermo
