@@ -5,7 +5,7 @@
 var GOOGLE_CLIENT_ID = '437706403943-dhap195ml1rq2krors1jaamg89fcumsc.apps.googleusercontent.com';
 var GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 var PROGETTO = 'gen-lang-client-0513941976'; // progetto "Default Gemini Project" di AI Studio, senza fatturazione: solo il gratis
-var AL_GIORNO = 800;   // richieste al giorno per persona (riassunti in background compresi)
+var AL_GIORNO = 1500;  // richieste al giorno per persona a Gemini; oltre risponde la riserva (Groq)
 var DEMO_AL_GIORNO = 60; // richieste al giorno in tutto per la prova senza account
 
 function doPost(e) {
@@ -13,13 +13,18 @@ function doPost(e) {
     var d = JSON.parse(e.postData.contents);
     if (d.azione) return accessoGmail(d);
     var percorso = String(d.percorso || '');
-    console.log((d.tipo || '?') + ' ' + percorso.slice(0, 60));
+    diario((d.tipo || '?') + ' ' + percorso.slice(0, 60));
     // solo l'elenco dei modelli e i riassunti: nient'altro passa
     if (percorso !== '/models?pageSize=200' && !/^\/models\/gemini-[\w.-]+:generateContent$/.test(percorso)) return risposta(400, 'percorso');
     if (String(d.corpo || '').length > 40000) return risposta(413, 'troppo lungo'); // una mail riassunta sta sotto i 15.000 caratteri
     var chi = verifica(d.tipo, String(d.token || ''));
     if (!chi) return risposta(401, 'accesso');
-    if (!conta(chi, d.tipo === 'demo' ? DEMO_AL_GIORNO : AL_GIORNO)) return risposta(429, 'limite di oggi');
+    if (!conta(chi, d.tipo === 'demo' ? DEMO_AL_GIORNO : AL_GIORNO)) {
+      // finite le richieste a Gemini di oggi: risponde la riserva, così l'app non resta senza AI
+      var oltre = d.corpo && percorso.indexOf(':generateContent') > 0 && d.tipo !== 'demo' ? conRiserva(d.corpo) : null;
+      diario('limite persona, riserva ' + (oltre ? 'ok' : 'no'));
+      return oltre ? risposta(200, oltre) : risposta(429, 'limite di oggi');
+    }
     var r = UrlFetchApp.fetch(GEMINI + percorso, {
       method: d.corpo ? 'post' : 'get',
       contentType: 'application/json',
@@ -33,11 +38,11 @@ function doPost(e) {
       var altri = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'].filter(function (x) { return percorso.indexOf('/' + x + ':') < 0; });
       for (var i = 0; i < altri.length; i++) {
         var a = UrlFetchApp.fetch(GEMINI + '/models/' + altri[i] + ':generateContent', { method: 'post', contentType: 'application/json', headers: accesso(), payload: d.corpo, muteHttpExceptions: true });
-        console.log('pieno ' + codice + ', provo ' + altri[i] + ': ' + a.getResponseCode());
+        diario('pieno ' + codice + ', provo ' + altri[i] + ': ' + a.getResponseCode());
         if (a.getResponseCode() === 200) return risposta(200, a.getContentText());
       }
       var riserva = conRiserva(d.corpo);
-      console.log('riserva groq: ' + (riserva ? 'ok' : 'no'));
+      diario('riserva groq: ' + (riserva ? 'ok' : 'no'));
       if (riserva) return risposta(200, riserva);
     }
     return risposta(codice, r.getContentText());
@@ -80,9 +85,19 @@ function conta(chi, massimo) {
 
 function risposta(stato, testo) {
   // solo il tipo di accesso, il modello e l'esito: mai la mail né chi la legge
-  if (stato !== 200) console.log('esito ' + stato + ' ' + String(testo).slice(0, 120));
+  if (stato !== 200) diario('esito ' + stato + ' ' + String(testo).slice(0, 120));
   return ContentService.createTextOutput(JSON.stringify({ stato: stato, testo: testo })).setMimeType(ContentService.MimeType.JSON);
 }
+
+// Registro degli ultimi 60 esiti (solo tipo, modello e codici: mai mail né indirizzi). Si legge con leggiDiario dall'editor.
+function diario(riga) {
+  try {
+    var c = CacheService.getScriptCache(), d = JSON.parse(c.get('diario') || '[]');
+    d.push(new Date().toISOString().slice(11, 19) + ' ' + riga);
+    c.put('diario', JSON.stringify(d.slice(-60)), 21600);
+  } catch (e) {}
+}
+function leggiDiario() { Logger.log(JSON.parse(CacheService.getScriptCache().get('diario') || '[]').join('\n')); }
 
 // La chiave se c'è, altrimenti l'accesso Google dello script (nessun segreto da custodire).
 function accesso() {
@@ -126,14 +141,19 @@ function conRiserva(corpo) {
     var testo = (g.contents || []).map(function (c) { return (c.parts || []).map(function (p) { return p.text || ''; }).join(''); }).join('\n');
     var schema = g.generationConfig && g.generationConfig.responseSchema;
     if (schema) testo += '\n\nRispondi solo con un oggetto JSON valido che segue questo schema (i tipi sono in maiuscolo): ' + JSON.stringify(schema);
-    var r = UrlFetchApp.fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-      headers: { Authorization: 'Bearer ' + chiave },
-      payload: JSON.stringify({ model: 'openai/gpt-oss-120b', temperature: 0.3, messages: [{ role: 'user', content: testo }], response_format: schema ? { type: 'json_object' } : undefined }),
-    });
-    if (r.getResponseCode() !== 200) return null;
-    var out = JSON.parse(r.getContentText()).choices[0].message.content;
-    return JSON.stringify({ candidates: [{ content: { parts: [{ text: out }] } }], riserva: 'groq' });
+    var modelli = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
+    for (var i = 0; i < modelli.length; i++) {
+      var r = UrlFetchApp.fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+        headers: { Authorization: 'Bearer ' + chiave },
+        payload: JSON.stringify({ model: modelli[i], temperature: 0.3, messages: [{ role: 'user', content: testo }], response_format: schema ? { type: 'json_object' } : undefined }),
+      });
+      diario('groq ' + modelli[i] + ': ' + r.getResponseCode());
+      if (r.getResponseCode() !== 200) continue;
+      var out = JSON.parse(r.getContentText()).choices[0].message.content;
+      return JSON.stringify({ candidates: [{ content: { parts: [{ text: out }] } }], riserva: 'groq' });
+    }
+    return null;
   } catch (e) { return null; }
 }
 

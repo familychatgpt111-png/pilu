@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=79';
-import * as ms from './outlook.js?v=79';
-import * as ai from './gemini.js?v=79';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=79';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=80';
+import * as ms from './outlook.js?v=80';
+import * as ai from './gemini.js?v=80';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=80';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -58,7 +58,7 @@ let motivoAI = ''; // perché l'ultimo riassunto intelligente non è arrivato: s
 async function aiPronta() {
   if (!AI_GUARDIANO) return null;
   if (!navigator.onLine) { motivoAI = 'sei senza internet'; return null; }
-  if (Date.now() < pausaAI) { motivoAI = 'Gemini è pieno, riprovo tra poco'; return null; }
+  if (Date.now() < pausaAI) { motivoAI = 'l\'AI è occupata, riprovo tra poco'; return null; }
   // all'apertura dopo ore l'accesso è scaduto: prima lo rinnovo, poi chiedo il riassunto (prima qui si rinunciava)
   const token = DEMO ? '' : tokenAttivo() || (await rinnovaMs(attivo));
   const chiave = { guardiano: AI_GUARDIANO, token, tipo: DEMO ? 'demo' : èMs() ? 'ms' : 'google' };
@@ -1195,7 +1195,7 @@ async function riassumiImportanti() {
   if (!AI_GUARDIANO || riassumendo) return;
   const g = leggi('giudizi', {}), per = attivo;
   const da = riassunto(messaggi, leggi('persone', []), new Date(), g).ordinati
-    .filter((m) => !isNewsletter(m) && !aiDi(m.id) && g[m.id]?.voto !== 0 && Date.now() - m.date < 7 * 864e5).slice(0, 25);
+    .filter((m) => !isNewsletter(m) && !aiDi(m.id) && g[m.id]?.voto !== 0 && Date.now() - m.date < 7 * 864e5).slice(0, 10); // le più importanti: le altre si riassumono quando le apri
   if (!da.length) return;
   riassumendo = true;
   // 2 alla volta: abbastanza veloce, senza superare il limite al minuto della quota gratuita
@@ -1225,7 +1225,7 @@ async function chiediAI(m, testo, veloce = true) {
   } catch (e) {
     // niente avvisi: si vede il riassunto semplice. Limite finito o chiave sbagliata: pausa, poi si riprova.
     localStorage.setItem('pilu:erroreAI', JSON.stringify({ quando: Date.now(), cosa: e instanceof TypeError ? 'rete' : e.message || e.name }));
-    motivoAI = e.message === 'limite' ? 'Gemini è pieno, riprovo tra poco' : e.message === 'chiave' ? 'il guardiano non riconosce il tuo accesso' : e instanceof TypeError ? 'il guardiano non risponde' : `errore (${e.message || e.name})`;
+    motivoAI = e.message === 'limite' ? 'l\'AI è occupata, riprovo tra poco' : e.message === 'chiave' ? 'l\'AI non riconosce il tuo accesso, riprovo tra poco' : e instanceof TypeError ? 'il servizio dei riassunti non risponde' : `errore (${e.message || e.name})`;
     if (e.message === 'limite') pausaAI = Date.now() + 2 * 6e4;
     else if (e.message === 'chiave') { pausaAI = Date.now() + 60 * 6e4; localStorage.removeItem('pilu:modelli'); }
   } finally {
@@ -1267,7 +1267,7 @@ async function faiPunto() {
     if ($('oggi') && !$('oggi').hidden) disegna();
   } catch (e) {
     if (e.message === 'limite') pausaAI = Date.now() + 2 * 6e4;
-    motivoAI = e.message === 'limite' ? 'Gemini è pieno, riprovo tra poco' : e instanceof TypeError ? 'il guardiano non risponde' : `errore (${e.message || e.name})`;
+    motivoAI = e.message === 'limite' ? 'l\'AI è occupata, riprovo tra poco' : e instanceof TypeError ? 'il servizio dei riassunti non risponde' : `errore (${e.message || e.name})`;
   } finally { facendoPunto = false; if ($('finestraRiassunto').open) disegnaRiassunto(); }
 }
 // Archivia in un colpo le mail che non servono; con Annulla tornano tutte.
@@ -1865,7 +1865,7 @@ function disegnaImpostazioni() {
       : vuoto('Nessuna persona ancora', 'Per esempio il tuo capo, un cliente importante, la scuola', 'persone')}
 
     <h2 class="sezione">Privacy</h2>
-    ${vuoto('La tua posta è solo tua', 'Le mail passano tra questo dispositivo e Google o Microsoft. Per i riassunti una parte del testo va a Gemini di Google, attraverso un piccolo servizio di Pilù che non salva niente. Chi usa Pilù sul suo telefono vede solo i suoi account, mai i tuoi. Se scolleghi un account, cancello da qui anche i suoi dati.', 'lucchetto')}
+    ${vuoto('La tua posta è solo tua', 'Le mail passano tra questo dispositivo e Google o Microsoft. Per i riassunti una parte del testo va a un servizio di intelligenza artificiale, attraverso un piccolo servizio di Pilù che non salva niente. Chi usa Pilù sul suo telefono vede solo i suoi account, mai i tuoi. Se scolleghi un account, cancello da qui anche i suoi dati.', 'lucchetto')}
     <p style="margin-top:12px"><a class="link" href="privacy.html" style="padding-left:0">Leggi l'informativa privacy completa</a></p>`;
 }
 
