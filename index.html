@@ -12,13 +12,13 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="style.css?v=60">
+  <link rel="stylesheet" href="style.css?v=61">
   <!-- tutti i pezzi di Pilù scaricati insieme, non uno dopo l'altro -->
-  <link rel="modulepreload" href="app.js?v=60">
-  <link rel="modulepreload" href="rules.js?v=60">
-  <link rel="modulepreload" href="outlook.js?v=60">
-  <link rel="modulepreload" href="config.js?v=60">
-  <link rel="modulepreload" href="gemini.js?v=60">
+  <link rel="modulepreload" href="app.js?v=61">
+  <link rel="modulepreload" href="rules.js?v=61">
+  <link rel="modulepreload" href="outlook.js?v=61">
+  <link rel="modulepreload" href="config.js?v=61">
+  <link rel="modulepreload" href="gemini.js?v=61">
   <link rel="preload" href="piccio.svg" as="fetch" crossorigin>
   <script src="https://accounts.google.com/gsi/client" async></script>
 </head>
@@ -41,7 +41,7 @@
       <button id="accedi" class="primario grande">Accedi con Google</button>
       <button id="accediMs" class="secondario grande">Accedi con Outlook o Hotmail</button>
       <p id="errore" class="errore" role="alert"></p>
-      <p class="nota">Solo tua: le mail passano tra il tuo dispositivo e Google o Microsoft, senza server in mezzo. Nessun altro le vede, nemmeno chi usa Pilù sul suo telefono. La password non la vede Pilù. <a href="privacy.html">Informativa privacy</a></p>
+      <p class="nota">Solo tua: nessun altro vede le tue mail, nemmeno chi usa Pilù sul suo telefono. La password non la vede Pilù. Per i riassunti una parte del testo passa da Gemini di Google. <a href="privacy.html">Informativa privacy</a></p>
     </div>
     <figure class="piccio-scena">
       <p id="fumettoBenvenuto" class="fumetto" aria-live="polite">Ciao, sono Pilù, il tuo postino</p>
@@ -160,7 +160,7 @@
     <div class="bozza">
       <h2 id="googleTitolo">Prima di entrare</h2>
       <p>Google ti mostrerà un avviso: <b>«Google non ha verificato questa app»</b>.</p>
-      <p>È normale, puoi entrare senza preoccuparti. Pilù l'ha creata Andrea Zuanazzi per famiglia e amici, e nessun server legge la tua posta.</p>
+      <p>È normale, puoi entrare senza preoccuparti. Pilù l'ha creata Andrea Zuanazzi per famiglia e amici: le tue mail le vedi solo tu.</p>
       <ol class="passi-google">
         <li>Scegli il tuo account</li>
         <li>Nel riquadro rosso tocca l'ultimo link: <b>Vai a familychatgpt111-png.github.io (non sicuro)</b>. Se non lo vedi, tocca prima <b>Avanzate</b></li>
@@ -171,6 +171,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=60"></script>
+  <script type="module" src="app.js?v=61"></script>
 </body>
 </html>

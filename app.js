@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=60';
-import * as ms from './outlook.js?v=60';
-import * as ai from './gemini.js?v=60';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=60';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=61';
+import * as ms from './outlook.js?v=61';
+import * as ai from './gemini.js?v=61';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=61';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -1610,7 +1610,7 @@ function disegnaImpostazioni() {
       : vuoto('Nessuna persona ancora', 'Per esempio il tuo capo, un cliente importante, la scuola', 'persone')}
 
     <h2 class="sezione">Privacy</h2>
-    ${vuoto('La tua posta è solo tua', 'Pilù non ha un server: le mail passano solo tra questo dispositivo e Google o Microsoft. Chi usa Pilù sul suo telefono vede solo i suoi account, mai i tuoi. Se scolleghi un account, cancello da qui anche i suoi dati.', 'lucchetto')}
+    ${vuoto('La tua posta è solo tua', 'Le mail passano tra questo dispositivo e Google o Microsoft. Per i riassunti una parte del testo va a Gemini di Google, attraverso un piccolo servizio di Pilù che non salva niente. Chi usa Pilù sul suo telefono vede solo i suoi account, mai i tuoi. Se scolleghi un account, cancello da qui anche i suoi dati.', 'lucchetto')}
     <p style="margin-top:12px"><a class="link" href="privacy.html" style="padding-left:0">Leggi l'informativa privacy completa</a></p>`;
 }
 
