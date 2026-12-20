@@ -78,3 +78,10 @@ test('appuntamento di Gemini: solo data e ora valide, durata nei limiti', () => 
   assert.equal(leggiRisposta(j({ quando: '', minuti: 60, titolo: '' })).appuntamento, null);
   assert.equal(leggiRisposta(j({ quando: 'giovedì alle 15', minuti: 60, titolo: 'x' })).appuntamento, null);
 });
+
+test('se chiede qualcosa non scrive "Niente da fare"', () => {
+  const testo = JSON.stringify({ riassunto: 'R', vogliono: ['pagare la fattura 245?'], fare: 'Niente da fare', daFare: false, urgente: false, risposta: '' });
+  const r = leggiRisposta({ candidates: [{ content: { parts: [{ text: testo }] } }] });
+  assert.equal(r.fare, 'Pagare la fattura 245');
+  assert.equal(r.daFare, true);
+});

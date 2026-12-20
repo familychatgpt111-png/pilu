@@ -33,8 +33,8 @@ export function domanda(m, testo, { io = '', tono = 'collega', oggi = new Date()
   return `Sei Pilù, l'assistente della posta. Chi legge i tuoi testi è il destinatario della mail${io ? ` (${io})` : ''}: parlagli dandogli del tu e non chiamarlo per nome. Oggi è ${oggi.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.
 Leggi la mail qui sotto e scrivi in italiano semplice, frasi corte, sempre con gli accenti giusti (è, può, più, perché).
 - riassunto: una frase su cosa dice la mail (es. "Giulia ti chiede un preventivo per l'ufficio di via Roma").
-- vogliono: al massimo 2 richieste del mittente, corte, con la prima lettera maiuscola. Vuoto se non chiede niente.
-- fare: cosa devi fare tu, all'infinito, con persona e scadenza se ci sono (es. "Mandare il preventivo a Giulia entro venerdì"). Se non c'è niente da fare: "Niente da fare".
+- vogliono: al massimo 2 richieste del mittente, come le direbbe lui ma più corte, con la prima lettera maiuscola (es. "Puoi passare giovedì per il sopralluogo?"). Vuoto se non chiede niente.
+- fare: cosa devi fare tu, all'infinito, con persona e scadenza se ci sono (es. "Mandare il preventivo a Giulia entro venerdì"). Se ti chiedono di pagare, rispondere, mandare, confermare o decidere qualcosa, scrivilo qui. "Niente da fare" solo se la mail non chiede niente.
 - daFare: true se devi fare o rispondere qualcosa.
 - urgente: true solo se scade oggi o domani o è scritto che è urgente.
 - risposta: il corpo di una risposta breve e gentile al mittente, scritta in prima persona singolare (io), ${TONO[tono] || TONO.collega}. Senza saluto iniziale, senza saluto finale e senza firma. Non inventare dati, date o prezzi che non ci sono: se servono, scrivi che li manderai. Vuota se la mail è automatica o una newsletter.
@@ -55,10 +55,13 @@ export function leggiRisposta(json) {
   // il saluto e la firma li mette Pilù: se Gemini li scrive lo stesso, li tolgo
   r.risposta = String(r.risposta ?? '').trim().replace(/^(ciao|buongiorno|buonasera|salve|gentile|caro|cara|egregio)\b[^,\n]{0,40}[,!]?\s*/i, '')
     .replace(/\s*\n+\s*(a presto|cordiali saluti|un saluto|saluti|grazie|buona giornata|buona serata)[^\n]*$/i, '');
-  const fare = s(r.fare, 160);
+  const vogliono = (Array.isArray(r.vogliono) ? r.vogliono : []).map((x) => s(x, 200).replace(/^\p{Ll}/u, (c) => c.toUpperCase())).filter(Boolean).slice(0, 2);
+  let fare = s(r.fare, 160);
   if (!fare) throw new Error('vuota');
+  // se chiede qualcosa, "Niente da fare" contraddice: meglio la sua richiesta
+  if (/^niente da fare/i.test(fare) && vogliono.length) { fare = vogliono[0].replace(/\?$/, ''); r.daFare = true; }
   return {
-    riassunto: s(r.riassunto, 240), vogliono: (Array.isArray(r.vogliono) ? r.vogliono : []).map((x) => s(x, 200).replace(/^\p{Ll}/u, (c) => c.toUpperCase())).filter(Boolean).slice(0, 2),
+    riassunto: s(r.riassunto, 240), vogliono,
     fare, daFare: !!r.daFare, urgente: !!r.urgente, risposta: s(r.risposta, 1500), appuntamento: appuntamento(r.appuntamento),
   };
 }
