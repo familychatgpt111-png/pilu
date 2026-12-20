@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=72';
-import * as ms from './outlook.js?v=72';
-import * as ai from './gemini.js?v=72';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=72';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=73';
+import * as ms from './outlook.js?v=73';
+import * as ai from './gemini.js?v=73';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=73';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -283,12 +283,12 @@ async function accediMicrosoft(email = '') {
         const p = new URLSearchParams(e.data);
         if (p.get('state') !== stato) return;
         if (p.get('code')) fine(ok, p.get('code'));
-        else fine(no, new Error(p.get('error') === 'access_denied' ? 'Hai annullato l\'accesso a Microsoft.' : 'Accesso non riuscito. Riprova.'));
+        else fine(no, new Error(ms.erroreAccessoMs(p.get('error'), p.get('error_description'))));
       };
       const t = setInterval(() => { if (finestra.closed) { clearInterval(t); setTimeout(() => fine(no, new Error('Hai chiuso la finestra di Microsoft prima di finire.')), 1500); } }, 700);
     });
     const r = await fetch(`${ms.MS_LOGIN}/token`, { method: 'POST', body: new URLSearchParams({ client_id: MICROSOFT_CLIENT_ID, grant_type: 'authorization_code', code: codice, redirect_uri: ritorno, code_verifier: verifica, scope: ms.MS_SCOPE }) }).then((x) => x.json());
-    if (!r.access_token) throw new Error('Accesso non riuscito. Riprova.');
+    if (!r.access_token) throw new Error(ms.erroreAccessoMs(r.error, r.error_description));
     const io = await fetch(`${ms.GRAPH}?$select=mail,userPrincipalName`, { headers: { Authorization: `Bearer ${r.access_token}` } }).then((x) => x.json());
     const indirizzo = (io.mail || io.userPrincipalName || '').toLowerCase();
     if (!indirizzo.includes('@')) throw new Error('Non riesco a leggere il tuo indirizzo. Riprova.');

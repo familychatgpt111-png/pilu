@@ -3,6 +3,21 @@
 export const MS_SCOPE = 'openid profile offline_access User.Read Mail.ReadWrite Mail.Send';
 export const MS_LOGIN = 'https://login.microsoftonline.com/common/oauth2/v2.0';
 export const GRAPH = 'https://graph.microsoft.com/v1.0/me';
+
+// Errori dell'accesso Microsoft (codici AADSTS): con gli account di lavoro spesso decide l'azienda.
+// Il doppio controllo (codice, app Authenticator) si fa nella finestra di Microsoft: Pilù non lo vede e non lo salta.
+export function erroreAccessoMs(errore = '', descrizione = '') {
+  const codice = String(descrizione).match(/AADSTS(\d+)/)?.[1] || '';
+  if (errore === 'access_denied' && !codice) return 'Hai annullato l\'accesso a Microsoft.';
+  if (['90094', '90095', '65001'].includes(codice) || errore === 'consent_required') return 'La tua azienda chiede che un amministratore approvi Pilù. Nella finestra di Microsoft tocca «Richiedi approvazione», oppure chiedi al reparto informatico di approvare l\'app Pilù per il tuo account.';
+  if (/^5300[0-4]$/.test(codice)) return 'La tua azienda permette di leggere la posta solo da dispositivi o app approvati. Prova dal computer di lavoro, oppure chiedi al reparto informatico se Pilù può essere aggiunta alle app permesse.';
+  if (codice === '50105') return 'La tua azienda non ha dato a questo account il permesso di usare Pilù. Chiedi al reparto informatico di abilitarti.';
+  if (codice === '50020') return 'Questo account non appartiene all\'azienda scelta. Riprova e scegli l\'account giusto.';
+  if (['50076', '50079', '50158'].includes(codice) || errore === 'interaction_required') return 'Microsoft chiede il doppio controllo. Riprova e conferma con il codice o con l\'app Authenticator nella finestra di Microsoft.';
+  if (['50053', '50057'].includes(codice)) return 'Microsoft ha bloccato o disattivato questo account. Sbloccalo dal sito di Microsoft o chiedi al reparto informatico.';
+  if (['50126', '50034'].includes(codice)) return 'Indirizzo o password non giusti. Riprova nella finestra di Microsoft.';
+  return 'Accesso non riuscito. Riprova.' + (codice ? ` (codice Microsoft ${codice})` : '');
+}
 const CAMPI = 'id,conversationId,from,sender,toRecipients,ccRecipients,replyTo,subject,bodyPreview,isRead,receivedDateTime,sentDateTime,internetMessageId,parentFolderId,flag,importance,webLink,internetMessageHeaders';
 
 const indirizzo = (r) => {

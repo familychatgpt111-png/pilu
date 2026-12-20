@@ -48,3 +48,13 @@ test('Outlook: MIME in base64 normale e PKCE', async () => {
   // esempio ufficiale RFC 7636
   assert.equal(await sfida('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'), 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM');
 });
+
+test('erroreAccessoMs: blocchi aziendali spiegati', async () => {
+  const { erroreAccessoMs } = await import('./outlook.js');
+  assert.match(erroreAccessoMs('access_denied', 'AADSTS90094: The grant requires admin permission.'), /amministratore/);
+  assert.match(erroreAccessoMs('access_denied', ''), /annullato/);
+  assert.match(erroreAccessoMs('access_denied', 'AADSTS53003: Access has been blocked by Conditional Access policies.'), /dispositivi o app approvati/);
+  assert.match(erroreAccessoMs('invalid_grant', 'AADSTS50076: multi-factor'), /doppio controllo/);
+  assert.match(erroreAccessoMs('server_error', 'AADSTS12345: boh'), /codice Microsoft 12345/);
+  assert.equal(erroreAccessoMs(), 'Accesso non riuscito. Riprova.');
+});
