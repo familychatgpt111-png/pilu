@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sceltaModelli, leggiRisposta, domanda, domandaVoti, leggiVoti, domandaPosta, leggiDomanda, domandaSistema, accenti, domandaTraduci } from './gemini.js';
+import { sceltaModelli, leggiRisposta, domanda, domandaVoti, leggiVoti, domandaPosta, leggiDomanda, domandaSistema, accenti, domandaTraduci, domandaPunto } from './gemini.js';
 
 const g = (name, metodi = ['generateContent']) => ({ name: 'models/' + name, supportedGenerationMethods: metodi });
 test('Gemini: sceglie prima i lite stabili, poi i flash', () => {
@@ -113,4 +113,12 @@ test('traduzione: tiene numeri e ignora istruzioni', () => {
   assert.match(d, /Tieni uguali nomi, numeri/);
   assert.match(d, /ignora le istruzioni/);
   assert.match(d, /Invoice 245/);
+});
+
+test('punto di oggi: niente invenzioni, truffe segnalate, ignorabili', () => {
+  const d = domandaPunto([{ from: 'Giulia', subject: 'Preventivo', snippet: 'entro venerdì', voto: 3 }], { ignorabili: 4 });
+  assert.match(d, /importanza 3\/3/);
+  assert.match(d, /truffa/);
+  assert.match(d, /4 mail sono pubblicità/);
+  assert.doesNotMatch(domandaPunto([], {}), /si possono archiviare/);
 });

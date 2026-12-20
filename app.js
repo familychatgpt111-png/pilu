@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=54';
-import * as ms from './outlook.js?v=54';
-import * as ai from './gemini.js?v=54';
-import { straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=54';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=55';
+import * as ms from './outlook.js?v=55';
+import * as ai from './gemini.js?v=55';
+import { straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=55';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -542,7 +542,7 @@ async function avvia({ conIntro = true } = {}) {
     localStorage.setItem(CHIAVE_ULTIMO, attivo);
     ultimoAggiornamento = Date.now();
     disegna();
-    giudicaAI();
+    giudicaAI().then(faiPunto);
     if (leggi('auto', false)) { preparaBozze(messaggi); avviaAuto(); }
     if (inSospeso) setTimeout(riapriSospeso, 600);
     setTimeout(cercaFuoriPosto, DEMO ? 1200 : 2000);
@@ -715,12 +715,23 @@ function frasePilu(r, nuove) {
   return `${ciao} Niente di urgente oggi. Ti ho messo tutto in ordine`;
 }
 
+function puntoHtml() {
+  const p = leggi('punto', {}), giorno = new Date().toDateString(), via = inutili();
+  const testo = p.firma?.startsWith(giorno) ? p.testo : '';
+  if (!testo && !via.length) return '';
+  const chi = [...new Set(via.map((m) => nome(m)))].slice(0, 3).join(', ');
+  return `<section class="punto">
+    ${testo ? `<h2>${icona('lampo')}Il punto di oggi</h2><p>${esc(testo)}</p>` : ''}
+    ${via.length ? `<div class="pulizia"><span><b>${via.length === 1 ? 'Una mail non ti serve' : `${via.length} mail non ti servono`}</b><small>${esc(chi)}${via.length > 3 ? ' e altre' : ''}</small></span><button type="button" class="secondario" data-pulizia="1">${icona('archivia')}Archivia</button></div>` : ''}
+  </section>`;
+}
 function disegnaOggi(r) {
   const oggi = new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
   const nuove = messaggi.filter((m) => Date.now() - m.date < 864e5);
   const daLeggere = nuove.filter((m) => m.labels.includes('UNREAD')).length;
   $('oggi').innerHTML = `
     ${piccio('saluta', frasePilu(r, nuove.length))}
+    ${puntoHtml()}
     <button class="riassumi" data-riassunto="1">${icona('lampo')}<span><b>Riassumimi la giornata</b><small>Chi ti chiede cosa, e cosa devi fare</small></span>${icona('freccia')}</button>
     <header class="testata"><h1>${esc(oggi.charAt(0).toUpperCase() + oggi.slice(1))}</h1><p class="sec">${esc(attivo)}${leggi('auto', false) ? ' · <span class="stato-auto">Risposta automatica attiva</span>' : ''}</p></header>
     ${sezioneFuoriPosto()}
@@ -985,6 +996,51 @@ async function chiediAI(m, testo) {
 }
 // Gemini dà un voto alle mail nuove (una richiesta per tutte) e Pilù le riordina. Salvati per account.
 let giudicando = false;
+// Mail che non servono: Gemini le ha giudicate 0, oppure sono promozioni che non ha giudicato importanti. Mai stelle o persone importanti.
+function inutili() {
+  const g = leggi('giudizi', {}), imp = leggi('persone', []).map((x) => x.toLowerCase()).filter(Boolean);
+  return messaggi.filter((m) => m.labels.includes('INBOX') && !m.labels.includes('STARRED')
+    && !imp.some((p) => `${m.from} ${m.fromEmail}`.toLowerCase().includes(p))
+    && (g[m.id] ? g[m.id].voto === 0 : isNewsletter(m)));
+}
+let facendoPunto = false;
+async function faiPunto() {
+  if (!AI_GUARDIANO || facendoPunto || Date.now() < pausaAI) return;
+  const g0 = leggi('giudizi', {}), giorno = new Date().toDateString();
+  const scelte = messaggi.filter((m) => Date.now() - m.date < 3 * 864e5 && g0[m.id]?.voto !== 0).sort((a, b) => (g0[b.id]?.voto ?? 1) - (g0[a.id]?.voto ?? 1)).slice(0, 20);
+  const firma = giorno + '|' + scelte.map((m) => m.id + (m.risposto ? 'r' : '')).join(',') + '|' + inutili().length;
+  if (leggi('punto', {}).firma === firma) return;
+  const per = attivo;
+  facendoPunto = true;
+  try {
+    const g = await aiPronta();
+    if (!g) return;
+    const mail = scelte.map((m) => ({ ...m, voto: g0[m.id]?.voto, testo: [aiDi(m.id)?.riassunto, m.snippet].filter(Boolean).join(' '),
+      contesto: [m.risposto && 'hai già risposto', m.lastFromMe && "l'ultimo messaggio è tuo"].filter(Boolean).join(', ') }));
+    const testo = await ai.punto(g.chiave, g.modello, mail, { io: mioNome() || per, ignorabili: inutili().length });
+    if (attivo !== per) return;
+    salva('punto', { firma, testo });
+    if ($('oggi') && !$('oggi').hidden) disegna();
+  } catch (e) { if (e.message === 'limite') pausaAI = Date.now() + 10 * 6e4; }
+  finally { facendoPunto = false; }
+}
+// Archivia in un colpo le mail che non servono; con Annulla tornano tutte.
+function faiPulizia() {
+  if (serveAccesso()) return;
+  const via = inutili();
+  if (!via.length) return;
+  const ids = new Set(via.map((m) => m.id));
+  messaggi = messaggi.filter((m) => !ids.has(m.id));
+  disegna();
+  faiPunto(); // il punto non deve più parlare delle mail appena archiviate
+  Promise.all(via.map((m) => modifica(m.id, { removeLabelIds: ['INBOX'] }))).catch(() => avviso(`Qualche mail non si è archiviata su ${nomePosta()}: riprova`));
+  avviso(via.length === 1 ? 'Una mail archiviata' : `${via.length} mail archiviate`, { etichetta: 'Annulla', fn: () => {
+    messaggi.push(...via.filter((m) => !trova(m.id)));
+    disegna();
+    via.forEach((m) => modifica(m.id, { addLabelIds: ['INBOX'] }).catch(() => {}));
+    faiPunto();
+  } });
+}
 async function giudicaAI() {
   if (!AI_GUARDIANO || giudicando) return;
   const fatti = leggi('giudizi', {});
@@ -1692,7 +1748,7 @@ function disegnaPermessi() {
 
 // Guida in poche righe: si apre la prima volta e si riapre dalle Impostazioni.
 const GUIDA = [
-  ['oggi', 'Oggi', 'Chi aspetta una tua risposta e cosa scade oggi'],
+  ['oggi', 'Oggi', 'Il punto di oggi: in tre frasi cosa conta. Con un tocco archivi le mail che non ti servono'],
   ['posta', 'Posta', 'Tutte le mail, le importanti in alto. Scorri una mail a sinistra per archiviarla'],
   ['lampo', 'Riassunto', 'Ogni mail ti dice in due righe cosa chiede e cosa devi fare'],
   ['matita', 'Rispondere', 'Apri una mail e scegli cosa dire: scrivo io il testo, tu lo controlli e lo invii. Con Più corto o Più gentile lo sistemo io'],
@@ -1860,6 +1916,7 @@ document.addEventListener('click', (e) => {
   else if (d.scollega) scollega(d.scollega);
   else if (d.vai) mostraScheda(d.vai);
   else if (d.traduci) traduciMail(t);
+  else if (d.pulizia) faiPulizia();
   else if (d.fineRicerca) { ricerca = null; transizione(() => disegnaPosta()); }
   else if (d.vista) { salva('vista', d.vista); transizione(() => disegnaPosta()); }
   else if (d.scorri) $(d.scorri)?.scrollIntoView({ behavior: ridotto() ? 'auto' : 'smooth', block: 'start' });
