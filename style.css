@@ -815,3 +815,11 @@ dialog::backdrop { background: rgba(30, 27, 58, 0.35); backdrop-filter: blur(3px
 /* Aiuti di Gemini sotto il testo della risposta */
 .aiuti { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
 .aiuti button:disabled { opacity: 0.6; }
+
+/* Viste della posta */
+.viste { display: flex; gap: 8px; margin: -8px 0 16px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.viste::-webkit-scrollbar { display: none; }
+.vista { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.vista[aria-pressed="true"] { background: var(--testo); color: #fff; }
+.vista .quanti { font-size: 13px; color: var(--muto); font-variant-numeric: tabular-nums; }
+.vista[aria-pressed="true"] .quanti { color: rgba(255, 255, 255, 0.75); }

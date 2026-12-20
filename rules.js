@@ -60,8 +60,10 @@ export function priorita(m, importanti = [], oggi = new Date(), giudizio = null)
   const news = isNewsletter(m);
   const scad = news ? null : trovaScadenza(m, oggi); // "solo oggi" di una promozione non è una scadenza
   const parola = news ? null : URGENTI.find((k) => t.includes(k));
-  if (scad && scad.getTime() === giorno(oggi).getTime()) { punti += 3; motivi.push('scade oggi'); }
-  else if (scad) { punti += 1; motivi.push('ha una scadenza'); }
+  // se il motivo di Gemini parla già della scadenza, non la ripeto
+  const giaDetto = /scad|entro|oggi|domani/i.test(giudizio?.perche || '');
+  if (scad && scad.getTime() === giorno(oggi).getTime()) { punti += 3; if (!giaDetto) motivi.push('scade oggi'); }
+  else if (scad) { punti += 1; if (!giaDetto) motivi.push('ha una scadenza'); }
   // la parola urgente si mostra solo se non dice la stessa cosa della scadenza
   if (parola) { punti += 3; if (!(scad && /scad|entro/.test(parola))) motivi.unshift(`c'è scritto "${parola}"`); }
   if (m.labels.includes('STARRED')) { punti += 2; motivi.push('con stella'); }

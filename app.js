@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=49';
-import * as ms from './outlook.js?v=49';
-import * as ai from './gemini.js?v=49';
-import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=49';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=50';
+import * as ms from './outlook.js?v=50';
+import * as ai from './gemini.js?v=50';
+import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=50';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -743,7 +743,7 @@ function disegnaPosta(r = riassunto(messaggi, leggi('persone', []), new Date(), 
   const primo = r.ordinati[0];
   $('posta').innerHTML = `
     ${piccio('salta', ricerca?.risposta ? 'Ho letto le tue mail della settimana' : ricerca ? 'Ecco cosa ho trovato in tutta la tua posta' : primo ? `In cima c'è ${nome(primo)}${primo.motivi[0] ? ': ' + primo.motivi[0] : ''}` : 'Questa settimana non è arrivato niente')}
-    <header class="testata"><h1>Posta</h1><p class="sec">Le mail degli ultimi 7 giorni. In alto le più importanti. Tocca una mail per leggerla e rispondere</p></header>
+    <header class="testata"><h1>Posta</h1><p class="sec">${ricerca ? 'Le mail degli ultimi 7 giorni. Tocca una mail per leggerla e rispondere' : VISTE[vistaPosta()][1]}</p></header>
     <form id="formCerca" class="cerca" role="search">
       ${icona('cerca')}<input id="testoCerca" type="search" placeholder="Cerca o fai una domanda" aria-label="Cerca nella posta o fai una domanda" value="${esc(ricerca?.q || '')}" enterkeyhint="search">
       <button class="primario">Cerca</button>
@@ -751,7 +751,28 @@ function disegnaPosta(r = riassunto(messaggi, leggi('persone', []), new Date(), 
     ${ricerca?.risposta ? `<section class="risposta-ai" aria-live="polite"><h2>${icona('lampo')}Pilù risponde</h2><p>${esc(ricerca.risposta)}</p></section>` : ''}
     ${ricerca?.risposta && !ricerca.risultati.length ? `<p class="sec piccolo"><button type="button" class="link" data-fine-ricerca="1">Torna alla posta</button></p>` : ricerca ? `<h2 class="sezione">${ricerca.risposta ? 'Dalle tue mail' : `Risultati per “${esc(ricerca.q)}”`} <span class="quanti">${ricerca.risultati.length}</span><button type="button" class="link" data-fine-ricerca="1" style="margin-left:auto">Torna alla posta</button></h2>
       ${lista(ricerca.risultati, vuoto('Nessun risultato', 'Prova con un\'altra parola o con il nome di chi ti ha scritto', 'cerca'))}`
-      : postaOrdinata(r.ordinati)}`;
+      : `<div class="viste" role="group" aria-label="Come ordinare la posta">${Object.entries(VISTE).map(([k, [t]]) => `<button type="button" class="chip neutro vista" data-vista="${k}" aria-pressed="${k === vistaPosta()}">${t}${k !== 'importanti' && k !== 'recenti' ? ` <span class="quanti">${inVista(k, r).length}</span>` : ''}</button>`).join('')}</div>
+        ${vistaPosta() === 'importanti' ? postaOrdinata(r.ordinati) : lista(inVista(vistaPosta(), r), vuoto(...VUOTI[vistaPosta()]), vistaPosta() !== 'recenti')}`}`;
+}
+
+// Viste della posta: scegli tu come vederla. La scelta resta per ogni account.
+const VISTE = {
+  importanti: ['Importanti', 'Le mail degli ultimi 7 giorni, le più importanti in alto. Tocca una mail per leggerla e rispondere'],
+  recenti: ['Più recenti', 'Tutte le mail degli ultimi 7 giorni, in ordine di arrivo'],
+  rispondere: ['Da rispondere', 'Le persone che aspettano una tua risposta'],
+  nonlette: ['Non lette', 'Le mail che non hai ancora aperto, le più importanti in alto'],
+};
+const VUOTI = {
+  recenti: ['Nessuna mail', 'Negli ultimi 7 giorni non è arrivato niente'],
+  rispondere: ['Nessuno aspetta', 'Hai risposto a tutti'],
+  nonlette: ['Tutto letto', 'Non ci sono mail da aprire'],
+};
+const vistaPosta = () => (VISTE[leggi('vista', '')] ? leggi('vista', '') : 'importanti');
+function inVista(k, r) {
+  if (k === 'recenti') return [...r.ordinati].sort((a, b) => b.date - a.date);
+  if (k === 'rispondere') return r.daRispondere.filter((m) => !m.risposto);
+  if (k === 'nonlette') return r.ordinati.filter((m) => m.labels.includes('UNREAD'));
+  return r.ordinati;
 }
 
 // Prima le mail vere, poi newsletter e promozioni raccolte in un gruppo chiuso: si apre con un tocco.
@@ -950,7 +971,14 @@ let giudicando = false;
 async function giudicaAI() {
   if (!AI_GUARDIANO || giudicando) return;
   const fatti = leggi('giudizi', {});
-  const da = messaggi.filter((m) => !(m.id in fatti) && !isNewsletter(m)).slice(0, 25);
+  const importanti = leggi('persone', []).map((x) => x.toLowerCase());
+  // tutte le mail, anche le promozioni: Gemini decide anche cosa non conta. Con il contesto che Pilù già conosce.
+  const da = messaggi.filter((m) => !(m.id in fatti)).slice(0, 30).map((m) => ({
+    ...m, testo: [aiDi(m.id)?.riassunto, m.snippet].filter(Boolean).join(' '),
+    contesto: [m.risposto && 'hai già risposto', m.lastFromMe && "l'ultimo messaggio della conversazione è tuo",
+      importanti.some((p) => p && `${m.from} ${m.fromEmail}`.toLowerCase().includes(p)) && 'persona importante per te',
+      m.labels.includes('STARRED') && 'con stella', isNewsletter(m) && 'newsletter o promozione'].filter(Boolean).join(', '),
+  }));
   if (!da.length) return;
   const per = attivo;
   giudicando = true;
@@ -1813,6 +1841,7 @@ document.addEventListener('click', (e) => {
   else if (d.scollega) scollega(d.scollega);
   else if (d.vai) mostraScheda(d.vai);
   else if (d.fineRicerca) { ricerca = null; transizione(() => disegnaPosta()); }
+  else if (d.vista) { salva('vista', d.vista); transizione(() => disegnaPosta()); }
   else if (d.scorri) $(d.scorri)?.scrollIntoView({ behavior: ridotto() ? 'auto' : 'smooth', block: 'start' });
   else if (d.togli) { const l = leggi('persone', []); const via = l.splice(Number(d.togli), 1)[0]; salva('persone', l); transizione(disegna); avviso(`${via} tolto dalle persone importanti`); }
 });
