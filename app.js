@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=77';
-import * as ms from './outlook.js?v=77';
-import * as ai from './gemini.js?v=77';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=77';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=78';
+import * as ms from './outlook.js?v=78';
+import * as ai from './gemini.js?v=78';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=78';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -874,7 +874,7 @@ function puntoHtml() {
   if (!testo && !via.length) return '';
   const chi = [...new Set(via.map((m) => nome(m)))].slice(0, 3).join(', ');
   return `<section class="punto">
-    ${testo ? `<h2>${icona('lampo')}Il punto di oggi</h2><p>${esc(testo)}</p>${daFareOggi().length ? `<button type="button" class="link punto-lista" data-riassunto="1">Vedi chi ti chiede cosa${icona('freccia')}</button>` : ''}` : ''}
+    ${testo ? `<h2>${icona('lampo')}Il punto di oggi</h2><p>${esc(testo)}</p>${p.voci?.length || daFareOggi().length ? `<button type="button" class="link punto-lista" data-riassunto="1">Vedi mail per mail${icona('freccia')}</button>` : ''}` : ''}
     ${via.length ? `<div class="pulizia"><span><b>${via.length === 1 ? 'Una mail non ti serve' : `${via.length} mail non ti servono`}</b><small>${esc(chi)}${via.length > 3 ? ' e altre' : ''}</small></span><button type="button" class="secondario" data-pulizia="1">${icona('archivia')}Archivia</button></div>` : ''}
   </section>`;
 }
@@ -1135,22 +1135,31 @@ function daFareOggi() {
     .filter((x) => x.r.daFare).sort((a, b) => b.r.urgente - a.r.urgente).slice(0, 8);
 }
 function disegnaRiassunto() {
+  const p = leggi('punto', {});
+  const fatte = p.firma?.startsWith(new Date().toDateString()) && p.voci ? p.voci.map((v) => ({ v, m: trova(v.id) })).filter((x) => x.m) : null;
+  const sollecita = attese.slice(0, 3).map((m) => `<li class="riass">${faccia(nome(m))}<div><b>${esc(nome(m))}</b><span class="riass-vuole">Non ti ha ancora risposto: ${esc(m.subject)}</span><span class="riass-fare">${icona('freccia')}Sollecitare</span></div><button class="chip neutro" data-sollecita="${esc(m.id)}">Sollecita</button></li>`).join('');
+  if (fatte) {
+    // il riassunto vero: Gemini ha letto le mail intere
+    $('riassuntoFrase').textContent = p.testo;
+    $('riassuntoFrase').className = 'riassunto-apertura';
+    $('riassuntoLista').innerHTML = fatte.map(({ v, m }) => `<li class="riass ${v.urgente ? 'urgente' : ''}">${faccia(nome(m))}<div><b>${esc(nome(m))}</b><span class="riass-cosa">${esc(v.cosa)}</span>${v.fare ? `<span class="riass-fare">${icona('freccia')}${esc(v.fare)}</span>` : ''}</div><button class="chip neutro" data-apri-da-riassunto="${esc(m.id)}">Apri</button></li>`).join('') + sollecita;
+    return;
+  }
+  $('riassuntoFrase').className = 'sec piccolo';
   const voci = daFareOggi();
   $('riassuntoFrase').textContent = voci.length ? (voci.length === 1 ? 'Oggi hai una cosa da fare' : `Oggi hai ${voci.length} cose da fare`) + (attese.length ? ` e ${attese.length === 1 ? 'una persona da sollecitare' : attese.length + ' persone da sollecitare'}` : '') : 'Niente da fare: nessuno ti chiede qualcosa';
   $('riassuntoLista').innerHTML = voci.map(({ m, r }) => `<li class="riass ${r.urgente ? 'urgente' : ''}">${faccia(nome(m))}<div><b>${esc(nome(m))}</b>${r.vogliono[0] && !automatica(m) ? `<span class="riass-vuole">«${esc(r.vogliono[0])}»</span>` : `<span class="riass-vuole">${esc(m.subject)}</span>`}<span class="riass-fare">${icona('freccia')}${esc(r.fare)}</span></div><button class="chip neutro" data-apri-da-riassunto="${esc(m.id)}">Apri</button></li>`).join('')
-    + attese.slice(0, 3).map((m) => `<li class="riass">${faccia(nome(m))}<div><b>${esc(nome(m))}</b><span class="riass-vuole">Non ti ha ancora risposto: ${esc(m.subject)}</span><span class="riass-fare">${icona('freccia')}Sollecitare</span></div><button class="chip neutro" data-sollecita="${esc(m.id)}">Sollecita</button></li>`).join('');
+    + sollecita;
+  // mentre Gemini legge, o se non ha potuto: si dice, invece di lasciare l'elenco semplice senza spiegazioni
+  const stato = facendoPunto ? '<li class="riass-stato breve-ai">Sto leggendo le tue mail per fare il riassunto vero…</li>' : motivoAI ? `<li class="riass-stato breve-motivo">Riassunto semplice: ${esc(motivoAI)}</li>` : '';
+  if (AI_GUARDIANO && stato) $('riassuntoLista').insertAdjacentHTML('afterbegin', stato);
 }
 async function apriRiassunto() {
   disegnaRiassunto();
   if (!$('finestraRiassunto').open) $('finestraRiassunto').showModal();
   salva('riassuntoVisto', new Date().toDateString());
-  // Con il testo intero il riassunto è più preciso: lo scarico per le prime mail e aggiorno la finestra.
-  // Anche le prime mail della giornata hanno il riassunto intelligente (una richiesta per mail, poi resta salvato).
-  for (const { m } of daFareOggi().slice(0, 6)) {
-    if (!$('finestraRiassunto').open) return;
-    if (!DEMO && tokenAttivo() && !corpi.has(m.id)) { try { await corpoMail(m); } catch { return; } disegnaRiassunto(); }
-    if (AI_GUARDIANO && !aiDi(m.id)) { await chiediAI(m, corpi.get(m.id) || m.corpo || m.snippet); if ($('finestraRiassunto').open) disegnaRiassunto(); }
-  }
+  // una sola richiesta a Gemini per tutta la giornata, con le mail intere; se è già fatta per queste mail non si rifà
+  if (AI_GUARDIANO) { const fa = faiPunto(); disegnaRiassunto(); await fa; if ($('finestraRiassunto').open) disegnaRiassunto(); }
 }
 
 // ---------- Riassunto e risposta più precisi con Gemini; se non risponde resta il riassunto semplice ----------
@@ -1215,22 +1224,28 @@ let facendoPunto = false;
 async function faiPunto() {
   if (!AI_GUARDIANO || facendoPunto || Date.now() < pausaAI) return;
   const g0 = leggi('giudizi', {}), giorno = new Date().toDateString();
-  const scelte = messaggi.filter((m) => Date.now() - m.date < 3 * 864e5 && g0[m.id]?.voto !== 0).sort((a, b) => (g0[b.id]?.voto ?? 1) - (g0[a.id]?.voto ?? 1)).slice(0, 20);
-  const firma = giorno + '|' + scelte.map((m) => m.id + (m.risposto ? 'r' : '')).join(',') + '|' + inutili().length;
+  const scelte = messaggi.filter((m) => Date.now() - m.date < 3 * 864e5 && g0[m.id]?.voto !== 0 && !(g0[m.id] ? false : isNewsletter(m))).sort((a, b) => (g0[b.id]?.voto ?? 1) - (g0[a.id]?.voto ?? 1) || b.date - a.date).slice(0, 12);
+  const firma = giorno + '|g2|' + scelte.map((m) => m.id + (m.risposto ? 'r' : '')).join(',') + '|' + inutili().length;
   if (leggi('punto', {}).firma === firma) return;
   const per = attivo;
   facendoPunto = true;
   try {
     const g = await aiPronta();
     if (!g) return;
-    const mail = scelte.map((m) => ({ ...m, voto: g0[m.id]?.voto, testo: [aiDi(m.id)?.riassunto, m.snippet].filter(Boolean).join(' '),
-      contesto: [m.risposto && 'hai già risposto', m.lastFromMe && "l'ultimo messaggio è tuo"].filter(Boolean).join(', ') }));
-    const testo = await ai.punto(g.chiave, g.modello, mail, { io: mioNome() || per });
+    // il testo intero, non solo le prime righe: è quello che rende il riassunto utile (4 alla volta per Gmail)
+    for (let i = 0; i < scelte.length; i += 4) await Promise.all(scelte.slice(i, i + 4).map((m) => corpoMail(m).catch(() => null)));
     if (attivo !== per) return;
-    salva('punto', { firma, testo });
+    const mail = scelte.map((m) => ({ ...m, voto: g0[m.id]?.voto, testo: corpi.get(m.id) || m.corpo || m.snippet,
+      contesto: [m.risposto && 'hai già risposto', m.lastFromMe && "l'ultimo messaggio è tuo"].filter(Boolean).join(', ') }));
+    const { testo, voci } = await ai.punto(g.chiave, g.modello, mail, { io: mioNome() || per });
+    if (attivo !== per) return;
+    salva('punto', { firma, testo, voci: voci.map(({ n, ...v }) => ({ id: scelte[n].id, ...v })) });
+    motivoAI = '';
     if ($('oggi') && !$('oggi').hidden) disegna();
-  } catch (e) { if (e.message === 'limite') pausaAI = Date.now() + 10 * 6e4; }
-  finally { facendoPunto = false; }
+  } catch (e) {
+    if (e.message === 'limite') pausaAI = Date.now() + 2 * 6e4;
+    motivoAI = e.message === 'limite' ? 'Gemini è pieno, riprovo tra poco' : e instanceof TypeError ? 'il guardiano non risponde' : `errore (${e.message || e.name})`;
+  } finally { facendoPunto = false; if ($('finestraRiassunto').open) disegnaRiassunto(); }
 }
 // Archivia in un colpo le mail che non servono; con Annulla tornano tutte.
 function faiPulizia() {

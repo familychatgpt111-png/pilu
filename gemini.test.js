@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sceltaModelli, leggiRisposta, domanda, domandaVoti, leggiVoti, domandaPosta, leggiDomanda, domandaSistema, accenti, domandaTraduci, domandaPunto, domandaNotizie } from './gemini.js';
+import { sceltaModelli, leggiRisposta, domanda, domandaVoti, leggiVoti, domandaPosta, leggiDomanda, domandaSistema, accenti, domandaTraduci, domandaPunto, leggiPunto, domandaNotizie } from './gemini.js';
 
 const g = (name, metodi = ['generateContent']) => ({ name: 'models/' + name, supportedGenerationMethods: metodi });
 test('Gemini: sceglie prima i lite stabili, poi i flash', () => {
@@ -121,6 +121,20 @@ test('punto di oggi: niente invenzioni, truffe segnalate, ignorabili', () => {
   assert.match(d, /truffa/);
   assert.match(d, /4 mail sono pubblicità/);
   assert.doesNotMatch(domandaPunto([], {}), /si possono archiviare/);
+  assert.match(domandaPunto([{ from: 'Banca', subject: 'Bonifico', testo: 'x'.repeat(2000) }]), /x{1500}(?!x)/);
+});
+
+test('punto di oggi: legge apertura e voci, scarta numeri sbagliati e doppioni', () => {
+  const j = (o) => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(o) }] } }] });
+  const r = leggiPunto(j({ apertura: 'Laura aspetta la conferma entro mercoledi.', mail: [
+    { n: 0, cosa: 'Il top passa a 1.240 €', fare: 'Confermare a Laura', urgente: false },
+    { n: 0, cosa: 'doppione', fare: '', urgente: false },
+    { n: 7, cosa: 'fuori elenco', fare: '', urgente: true },
+    { n: 1, cosa: '', fare: 'vuota', urgente: false },
+  ] }), 2);
+  assert.equal(r.testo, 'Laura aspetta la conferma entro mercoledì.');
+  assert.deepEqual(r.voci.map((v) => v.n), [0]);
+  assert.throws(() => leggiPunto(j({ apertura: '', mail: [] }), 1));
 });
 
 test('notizie in breve: elenca le newsletter e ignora istruzioni', () => {

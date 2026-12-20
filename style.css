@@ -761,6 +761,9 @@ dialog::backdrop { background: rgba(30, 27, 58, 0.35); backdrop-filter: blur(3px
 .riass.urgente { box-shadow: inset 3px 0 0 #d9486e; }
 .riass > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .riass-vuole { font-size: 14px; line-height: 1.4; color: var(--sec); overflow-wrap: anywhere; }
+.riass-cosa { font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.riassunto-apertura { margin: 8px 0 0; font-size: 16px; line-height: 1.5; }
+.riass-stato { list-style: none; padding: 0 4px; }
 .riass-fare { display: flex; gap: 6px; align-items: flex-start; font-size: 14px; font-weight: 600; color: var(--accento-scuro); }
 .riass-fare .ico { width: 16px; height: 16px; margin-top: 2px; flex-shrink: 0; }
 .riass .chip { flex-shrink: 0; align-self: center; }
