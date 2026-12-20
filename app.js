@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=47';
-import * as ms from './outlook.js?v=47';
-import * as ai from './gemini.js?v=47';
-import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=47';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=48';
+import * as ms from './outlook.js?v=48';
+import * as ai from './gemini.js?v=48';
+import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=48';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -742,13 +742,14 @@ function disegnaOggi(r) {
 function disegnaPosta(r = riassunto(messaggi, leggi('persone', []), new Date(), leggi('giudizi', {}))) {
   const primo = r.ordinati[0];
   $('posta').innerHTML = `
-    ${piccio('salta', ricerca ? 'Ecco cosa ho trovato in tutta la tua posta' : primo ? `In cima c'è ${nome(primo)}${primo.motivi[0] ? ': ' + primo.motivi[0] : ''}` : 'Questa settimana non è arrivato niente')}
+    ${piccio('salta', ricerca?.risposta ? 'Ho letto le tue mail della settimana' : ricerca ? 'Ecco cosa ho trovato in tutta la tua posta' : primo ? `In cima c'è ${nome(primo)}${primo.motivi[0] ? ': ' + primo.motivi[0] : ''}` : 'Questa settimana non è arrivato niente')}
     <header class="testata"><h1>Posta</h1><p class="sec">Le mail degli ultimi 7 giorni. In alto le più importanti. Tocca una mail per leggerla e rispondere</p></header>
     <form id="formCerca" class="cerca" role="search">
-      ${icona('cerca')}<input id="testoCerca" type="search" placeholder="Cerca nella posta" aria-label="Cerca nella posta" value="${esc(ricerca?.q || '')}" enterkeyhint="search">
+      ${icona('cerca')}<input id="testoCerca" type="search" placeholder="Cerca o fai una domanda" aria-label="Cerca nella posta o fai una domanda" value="${esc(ricerca?.q || '')}" enterkeyhint="search">
       <button class="primario">Cerca</button>
     </form>
-    ${ricerca ? `<h2 class="sezione">Risultati per “${esc(ricerca.q)}” <span class="quanti">${ricerca.risultati.length}</span><button type="button" class="link" data-fine-ricerca="1" style="margin-left:auto">Torna alla posta</button></h2>
+    ${ricerca?.risposta ? `<section class="risposta-ai" aria-live="polite"><h2>${icona('lampo')}Pilù risponde</h2><p>${esc(ricerca.risposta)}</p></section>` : ''}
+    ${ricerca?.risposta && !ricerca.risultati.length ? `<p class="sec piccolo"><button type="button" class="link" data-fine-ricerca="1">Torna alla posta</button></p>` : ricerca ? `<h2 class="sezione">${ricerca.risposta ? 'Dalle tue mail' : `Risultati per “${esc(ricerca.q)}”`} <span class="quanti">${ricerca.risultati.length}</span><button type="button" class="link" data-fine-ricerca="1" style="margin-left:auto">Torna alla posta</button></h2>
       ${lista(ricerca.risultati, vuoto('Nessun risultato', 'Prova con un\'altra parola o con il nome di chi ti ha scritto', 'cerca'))}`
       : postaOrdinata(r.ordinati)}`;
 }
@@ -763,12 +764,27 @@ function postaOrdinata(ordinati) {
 }
 document.addEventListener('toggle', (e) => { if (e.target.classList?.contains('promo')) promoAperte = e.target.open; }, true);
 
+// Una domanda ("cosa mi ha chiesto Giulia?") la passo a Gemini con le mail della settimana; il resto è una ricerca normale.
+const èDomanda = (q) => !!AI_GUARDIANO && q.split(/\s+/).length >= 3 && (/\?$/.test(q) || /^(chi|cosa|che|quando|dove|quanto|quanti|quante|come|perch[eé]|qual[ie]?|devo|ho|mi|c'è|ci sono)\b/i.test(q));
+async function rispondi(q) {
+  const g = await aiPronta();
+  if (!g) return null;
+  const mail = messaggi.slice(0, 40).map((m) => ({ ...m, testo: aiDi(m.id)?.riassunto ? `${aiDi(m.id).riassunto} ${m.snippet}` : m.snippet }));
+  const r = await ai.chiedi(g.chiave, g.modello, q, mail, { io: mioNome() || attivo });
+  return { risposta: r.risposta, risultati: r.mail.map((i) => messaggi[i]).filter(Boolean) };
+}
 async function cerca(q) {
   q = q.trim();
   if (!q) { ricerca = null; return transizione(() => disegnaPosta()); }
   const b = $('formCerca').querySelector('button'), per = attivo;
   b.disabled = true; b.textContent = 'Cerco…';
   try {
+    if (èDomanda(q)) {
+      b.textContent = 'Ci penso…';
+      const risposta = await rispondi(q).catch(() => null);
+      if (attivo !== per) return;
+      if (risposta) { ricerca = { q, ...risposta }; return transizione(() => disegnaPosta()); }
+    }
     const parole = q.toLowerCase().split(/\s+/);
     const soloQui = !DEMO && (!tokenAttivo() || !navigator.onLine); // senza Google cerco tra le mail salvate
     if (soloQui) avviso(tokenAttivo() ? 'Senza connessione cerco solo tra le mail salvate' : `Cerco tra le mail salvate. Per cercare in tutta ${nomePosta()} ricollega ${nomeServizio()}`, tokenAttivo() ? undefined : { etichetta: 'Ricollega', fn: () => chiediAccesso(attivo) });

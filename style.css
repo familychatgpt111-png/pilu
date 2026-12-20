@@ -806,3 +806,8 @@ dialog::backdrop { background: rgba(30, 27, 58, 0.35); backdrop-filter: blur(3px
 .vista .eff-anello { animation: eff-salta 600ms 1000ms var(--molla) both; }
 @keyframes eff-salta { 0%, 100% { transform: scale(1); } 40% { transform: scale(1.06); } }
 @media (prefers-reduced-motion: reduce) { .vista .eff-anello { animation: none; } }
+
+/* Risposta di Pilù a una domanda sulla posta */
+.risposta-ai { margin: 16px 0 4px; padding: 16px 18px; border-radius: 20px; background: rgba(255, 255, 255, 0.85); box-shadow: 0 1px 2px rgba(30, 27, 58, 0.06); }
+.risposta-ai h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--sec); }
+.risposta-ai p { margin: 0; font-size: 16px; line-height: 1.5; color: var(--testo); }
