@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=45';
-import * as ms from './outlook.js?v=45';
-import * as ai from './gemini.js?v=45';
-import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=45';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=46';
+import * as ms from './outlook.js?v=46';
+import * as ai from './gemini.js?v=46';
+import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=46';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -51,7 +51,7 @@ const tokenAttivo = () => tokenDi(attivo);
 const èMs = (chi = attivo) => localStorage.getItem(`posta:${chi}:tipo`) === 'outlook';
 const nomePosta = (chi = attivo) => (èMs(chi) ? 'Outlook' : 'Gmail');
 const nomeServizio = (chi = attivo) => (èMs(chi) ? 'Microsoft' : 'Google');
-// Riassunti intelligenti: Gemini attraverso il guardiano di Pilù (config.js), che tiene nascosta la chiave. Vuoto = riassunto semplice.
+// Riassunti intelligenti: Gemini attraverso il guardiano di Pilù (config.js), che parla con Google senza chiavi nel sito. Vuoto = riassunto semplice.
 let pausaAI = 0; // dopo un errore (limite gratis finito, chiave sbagliata) per un po' non si riprova
 async function aiPronta() {
   if (!AI_GUARDIANO || Date.now() < pausaAI || !navigator.onLine) return null;

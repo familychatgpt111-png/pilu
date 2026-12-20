@@ -1,8 +1,10 @@
 // Guardiano dei riassunti di Pilù (Google Apps Script, app web).
-// Tiene nascosta la chiave di Gemini e risponde solo a chi è entrato in Pilù con Gmail o Outlook.
-// La chiave sta nelle Proprietà dello script (Impostazioni progetto > Proprietà script > GEMINI_KEY), non nel codice.
+// Parla con Gemini e risponde solo a chi è entrato in Pilù con Gmail o Outlook.
+// Senza chiave: usa l'accesso Google di chi ha creato lo script, con il progetto gratuito di AI Studio.
+// Se un giorno serve una chiave, va nelle Proprietà dello script (GEMINI_KEY), mai nel codice.
 var GOOGLE_CLIENT_ID = '437706403943-dhap195ml1rq2krors1jaamg89fcumsc.apps.googleusercontent.com';
 var GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
+var PROGETTO = 'gen-lang-client-0513941976'; // progetto "Default Gemini Project" di AI Studio, senza fatturazione: solo il gratis
 var AL_GIORNO = 300;   // richieste al giorno per persona
 var DEMO_AL_GIORNO = 60; // richieste al giorno in tutto per la prova senza account
 
@@ -19,7 +21,7 @@ function doPost(e) {
     var r = UrlFetchApp.fetch(GEMINI + percorso, {
       method: d.corpo ? 'post' : 'get',
       contentType: 'application/json',
-      headers: { 'x-goog-api-key': PropertiesService.getScriptProperties().getProperty('GEMINI_KEY') },
+      headers: accesso(),
       payload: d.corpo || undefined,
       muteHttpExceptions: true,
     });
@@ -65,9 +67,14 @@ function risposta(stato, testo) {
   return ContentService.createTextOutput(JSON.stringify({ stato: stato, testo: testo })).setMimeType(ContentService.MimeType.JSON);
 }
 
-// Da lanciare una volta dall'editor: chiede i permessi e controlla che la chiave ci sia.
-function prova() {
+// La chiave se c'è, altrimenti l'accesso Google dello script (nessun segreto da custodire).
+function accesso() {
   var k = PropertiesService.getScriptProperties().getProperty('GEMINI_KEY');
-  var r = UrlFetchApp.fetch(GEMINI + '/models?pageSize=1', { headers: { 'x-goog-api-key': k }, muteHttpExceptions: true });
-  Logger.log('Gemini risponde: ' + r.getResponseCode());
+  return k ? { 'x-goog-api-key': k } : { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'x-goog-user-project': PROGETTO };
+}
+
+// Da lanciare una volta dall'editor: chiede i permessi e controlla che Gemini risponda.
+function prova() {
+  var r = UrlFetchApp.fetch(GEMINI + '/models?pageSize=1', { headers: accesso(), muteHttpExceptions: true });
+  Logger.log('Gemini risponde: ' + r.getResponseCode() + ' ' + r.getContentText().slice(0, 300));
 }
