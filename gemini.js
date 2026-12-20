@@ -101,7 +101,8 @@ async function viaGuardiano({ guardiano, token, tipo }, percorso, { body, signal
   return new Response(testo, { status: stato === 401 ? 403 : stato });
 }
 const esauriti = new Map(); // modello -> fino a quando non riprovarlo
-export const riassumi = (chiave, modelli, m, testo, opz) => genera(chiave, primaFlash(modelli), domanda(m, testo, opz), SCHEMA, leggiRisposta);
+// veloce: quando la mail è aperta e aspetti, prima i modelli Lite (rispondono prima); in background i Flash, più precisi
+export const riassumi = (chiave, modelli, m, testo, opz = {}) => genera(chiave, opz.veloce ? modelli : primaFlash(modelli), domanda(m, testo, opz), SCHEMA, leggiRisposta);
 
 // Gemini decide quanto conta ogni mail: una sola richiesta per tutto il gruppo, per stare nel gratis.
 const SCHEMA_VOTI = { type: 'OBJECT', properties: { voti: { type: 'ARRAY', items: { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, voto: { type: 'INTEGER' }, perche: { type: 'STRING' }, rispondere: { type: 'BOOLEAN' } }, required: ['n', 'voto', 'perche', 'rispondere'] } } }, required: ['voti'] };

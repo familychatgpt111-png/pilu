@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=61';
-import * as ms from './outlook.js?v=61';
-import * as ai from './gemini.js?v=61';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=61';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=62';
+import * as ms from './outlook.js?v=62';
+import * as ai from './gemini.js?v=62';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=62';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -14,7 +14,7 @@ let attivo = '';
 let messaggi = [];
 let scheda = 'oggi';
 let aperta = null;
-let tonoScelto = null;
+let tonoScelto = null, suggScelto = null, anteprimaToccata = false; // tono e risposta scelti nella mail aperta
 let ricerca = null; // { q, risultati }
 const corpi = new Map();
 let fuoriPosto = [];
@@ -375,12 +375,14 @@ async function gmail(percorso, opzioni = {}, tentativo = 0) {
   if (outlook) headers.Prefer = ['IdType="ImmutableId"', richiesta.headers?.Prefer].filter(Boolean).join(', ');
   const r = await fetch((outlook ? ms.GRAPH : API) + percorso, { ...richiesta, headers });
   // 429 = troppe richieste: aspetta (quanto dice Google, se lo dice) e riprova, fino a 5 volte
-  if (r.status === 429 && tentativo < 5) {
+  // Gmail a volte dice "troppe richieste" con un 403 (rateLimitExceeded): si tratta come un 429
+  const lento = r.status === 429 || (r.status === 403 && /rateLimitExceeded|userRateLimitExceeded|concurrent/i.test(await r.clone().text()));
+  if (lento && tentativo < 5) {
     const attesa = Number(r.headers.get('Retry-After')) * 1000 || 1000 * 2 ** tentativo;
     await new Promise((ok) => setTimeout(ok, Math.min(attesa, 15000) + Math.random() * 400));
     return gmail(percorso, { ...richiesta, chi }, tentativo + 1);
   }
-  if (r.status === 429) throw new Error(`${nomePosta(chi)} chiede di rallentare: riprova tra un minuto`);
+  if (lento) throw new Error(`${nomePosta(chi)} chiede di rallentare: riprova tra un minuto`);
   if (r.status === 401) { conti.delete(chi); togliAccesso(chi); throw new Error('scaduto'); }
   if (r.status === 403) throw new Error(`${nomeServizio(chi)} non dà il permesso: controlla la guida, sezione permessi`);
   if (!r.ok) throw new Error(`${nomePosta(chi)} ha risposto con l'errore ${r.status}`);
@@ -390,6 +392,18 @@ async function gmail(percorso, opzioni = {}, tentativo = 0) {
 const modifica = (id, cosa) => (DEMO ? Promise.resolve()
   : èMs() ? Promise.all(ms.azioniGraph(id, cosa).map(([p, o]) => gmail(p, o)))
   : gmail(`/messages/${id}/modify`, { method: 'POST', body: JSON.stringify(cosa) }));
+// Tante mail insieme: Gmail le cambia in una sola richiesta (tutte o nessuna); Outlook una alla volta.
+// Restituisce le mail che NON è riuscito a cambiare.
+async function modificaTante(lista, cosa) {
+  if (DEMO || !lista.length) return [];
+  if (!èMs()) {
+    try { await gmail('/messages/batchModify', { method: 'POST', body: JSON.stringify({ ids: lista.map((m) => m.id), ...cosa }) }); return []; }
+    catch { return lista; }
+  }
+  const fallite = [];
+  for (const m of lista) await modifica(m.id, cosa).catch(() => fallite.push(m));
+  return fallite;
+}
 // Outlook: le cartelle Posta in arrivo, Inviata e Posta indesiderata servono per capire dove sta ogni mail.
 const cartelleMs = new Map();
 async function leggiMailMs(q, quante, chi) {
@@ -889,17 +903,23 @@ function disegnaRisposte(m) {
   const colori = ['', 'rosa', 'menta'];
   const pronta = leggi('bozze', {})[m.id];
   const daAI = aiDi(m.id)?.risposta;
+  // Il testo è già pronto: di base la risposta su misura di Gemini, altrimenti la prima proposta.
+  const scelta = suggScelto ?? (daAI ? -5 : 0);
+  // se l'hai già cambiato a mano, un aggiornamento in arrivo (riassunto di Gemini) non te lo cancella
+  const testoScelto = anteprimaToccata && $('anteprima') ? $('anteprima').value : scelta === -5 ? componi(m, daAI || '', { tono, mioNome: mioNome() }) : sugg[scelta]?.testo || '';
   box.innerHTML = `
     ${pronta ? `<div class="bozza-auto"><div><b>Ho già preparato una risposta</b><span class="sec piccolo">È tra le bozze di ${nomePosta()}. Controllala e inviala tu.</span></div><button class="primario" data-bozza-auto="${esc(m.id)}">Rivedi e invia</button></div>` : ''}
     <h3>${pronta ? 'Oppure rispondi in un altro modo' : 'Rispondi'}</h3>
     <p class="sec piccolo passo">1. Scegli il tono</p>
     <div class="toni" role="radiogroup" aria-label="Tono della risposta">${TONI.map(([k, t]) => `<button role="radio" aria-checked="${k === tono}" data-tono="${k}">${t}</button>`).join('')}</div>
-    <p class="sec piccolo passo">2. Scegli cosa rispondere: preparo io il testo, tu lo controlli prima di inviare</p>
-    <div class="chip-riga">
-      ${daAI ? `<button class="chip ai" data-rispondi="${esc(m.id)}" data-sugg="-5">${icona('lampo')}Su misura</button>` : ''}
-      ${sugg.map((x, k) => `<button class="chip ${colori[k] || ''}" style="--k:${k}" data-rispondi="${esc(m.id)}" data-sugg="${k}">${esc(x.etichetta)}</button>`).join('')}
+    <p class="sec piccolo passo">2. Scegli cosa rispondere: il testo cambia subito qui sotto</p>
+    <div class="chip-riga" role="radiogroup" aria-label="Cosa rispondere">
+      ${daAI ? `<button class="chip ai" role="radio" aria-checked="${scelta === -5}" data-scegli="-5">${icona('lampo')}Su misura</button>` : ''}
+      ${sugg.map((x, k) => `<button class="chip ${colori[k] || ''}" role="radio" aria-checked="${scelta === k}" style="--k:${k}" data-scegli="${k}">${esc(x.etichetta)}</button>`).join('')}
       <button class="chip neutro" style="--k:${sugg.length}" data-rispondi="${esc(m.id)}" data-sugg="-1">${icona('matita')}La scrivo io</button>
     </div>
+    <textarea id="anteprima" class="anteprima" rows="8" aria-label="Testo della risposta, puoi cambiarlo">${esc(testoScelto)}</textarea>
+    <button class="primario usa-testo" data-usa-testo="${esc(m.id)}">${icona('invia')}Rivedi e invia</button>
     <p class="nota">${tonoScelto ? 'Hai scelto tu il tono' : 'Il tono l\'ho scelto io in base a come ti hanno scritto'}</p>
     <button class="secondario" data-attivita="${esc(m.id)}">${icona('attivita')}Aggiungi alle cose da fare</button>`;
 }
@@ -924,7 +944,7 @@ async function apriMail(id, da) {
   const m = trova(id);
   if (!m) return;
   aperta = id;
-  tonoScelto = null;
+  tonoScelto = null; suggScelto = null; anteprimaToccata = false;
   sincronizzaIndietro();
   document.querySelectorAll('.mail').forEach((li) => li.classList.toggle('scelta', li.dataset.apri === id));
   const quando = new Date(m.date).toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
@@ -1006,26 +1026,29 @@ async function riassumiImportanti() {
   if (!AI_GUARDIANO || riassumendo) return;
   const g = leggi('giudizi', {}), per = attivo;
   const da = riassunto(messaggi, leggi('persone', []), new Date(), g).ordinati
-    .filter((m) => !isNewsletter(m) && !aiDi(m.id) && g[m.id]?.voto !== 0 && Date.now() - m.date < 7 * 864e5).slice(0, 8);
+    .filter((m) => !isNewsletter(m) && !aiDi(m.id) && g[m.id]?.voto !== 0 && Date.now() - m.date < 7 * 864e5).slice(0, 25);
   if (!da.length) return;
   riassumendo = true;
-  try {
-    for (const m of da) {
-      if (attivo !== per || Date.now() < pausaAI) break;
+  // 3 alla volta: così quando apri una mail il riassunto è già pronto, senza aspettare
+  const coda = [...da];
+  const lavora = async () => {
+    for (let m; (m = coda.shift());) {
+      if (attivo !== per || Date.now() < pausaAI) return;
       const testo = await corpoMail(m).catch(() => m.snippet);
-      await chiediAI(m, testo);
+      await chiediAI(m, testo, false);
     }
-  } finally { riassumendo = false; }
+  };
+  try { await Promise.all([lavora(), lavora(), lavora()]); } finally { riassumendo = false; }
   if (attivo === per && aperta === null) disegna();
 }
-async function chiediAI(m, testo) {
+async function chiediAI(m, testo, veloce = true) {
   if (!AI_GUARDIANO || aiDi(m.id) || aiInCorso.has(m.id) || isNewsletter(m)) return;
   const per = attivo;
   aiInCorso.add(m.id);
   try {
     const g = await aiPronta();
     if (!g) return;
-    const r = await ai.riassumi(g.chiave, g.modello, m, testo, { io: mioNome() || per, tono: tonoDi(m) });
+    const r = await ai.riassumi(g.chiave, g.modello, m, testo, { io: mioNome() || per, tono: tonoDi(m), veloce });
     riassuntiAI.set(m.id, r);
     // salvati per account (si cancellano con Scollega): riaprendo la mail non si rifà la richiesta
     if (attivo === per) salva('ai', Object.fromEntries(Object.entries({ ...leggi('ai', {}), [m.id]: r }).slice(-80)));
@@ -1075,11 +1098,17 @@ function faiPulizia() {
   messaggi = messaggi.filter((m) => !ids.has(m.id));
   disegna();
   faiPunto(); // il punto non deve più parlare delle mail appena archiviate
-  Promise.all(via.map((m) => modifica(m.id, { removeLabelIds: ['INBOX'] }))).catch(() => avviso(`Qualche mail non si è archiviata su ${nomePosta()}: riprova`));
+  modificaTante(via, { removeLabelIds: ['INBOX'] }).then((fallite) => {
+    if (!fallite.length) return;
+    // quelle non archiviate tornano visibili: l'app mostra sempre com'è davvero la posta
+    messaggi.push(...fallite.filter((m) => !trova(m.id)));
+    disegna();
+    avviso(fallite.length === via.length ? `Archiviazione non riuscita su ${nomePosta()}: riprova tra poco` : `${fallite.length} mail non si sono archiviate su ${nomePosta()}: sono ancora qui, riprova`);
+  });
   avviso(via.length === 1 ? 'Una mail archiviata' : `${via.length} mail archiviate`, { etichetta: 'Annulla', fn: () => {
     messaggi.push(...via.filter((m) => !trova(m.id)));
     disegna();
-    via.forEach((m) => modifica(m.id, { addLabelIds: ['INBOX'] }).catch(() => {}));
+    modificaTante(via, { addLabelIds: ['INBOX'] });
     faiPunto();
   } });
 }
@@ -1841,7 +1870,7 @@ function riapriSospeso() {
   if (!$('bozzaCopia').hidden) $('bozzaTutti').checked = s.tutti;
   avviso('Sei di nuovo dentro: controlla e premi Invia');
 }
-function apriBozza(id, k) {
+function apriBozza(id, k, testoPronto) {
   inRisposta = trova(id);
   if (!inRisposta) return;
   const m = inRisposta, tono = tonoDi(m);
@@ -1856,13 +1885,13 @@ function apriBozza(id, k) {
   $('bozzaConsiglio').lastChild.textContent = consiglio;
   const opz = { tono, mioNome: mioNome() };
   $('bozzaNota').textContent = leggi('firma', '') ? 'Controlla il testo: puoi cambiarlo come vuoi prima di inviare.' : 'Controlla il testo prima di inviare. La firma la puoi cambiare in Impostazioni.';
-  $('bozzaTesto').value = k === -5 ? componi(m, aiDi(m.id)?.risposta || '', opz) : k === -4 ? sollecito(m, opz) : k === -2 ? leggi('bozze', {})[m.id]?.testo || '' : k >= 0 ? suggerimenti(m, opz)[k]?.testo || '' : componi(m, '', opz);
+  $('bozzaTesto').value = testoPronto != null ? testoPronto : k === -5 ? componi(m, aiDi(m.id)?.risposta || '', opz) : k === -4 ? sollecito(m, opz) : k === -2 ? leggi('bozze', {})[m.id]?.testo || '' : k >= 0 ? suggerimenti(m, opz)[k]?.testo || '' : componi(m, '', opz);
   $('detta').hidden = !riconoscitore();
   $('bozzaAiuti').querySelectorAll('[data-sistema]').forEach((b) => { b.hidden = !AI_GUARDIANO; });
   $('bozzaAiuti').hidden = !AI_GUARDIANO && !riconoscitore();
   mostraBozza();
   const t = $('bozzaTesto');
-  if (k < 0 && k !== -4 && k !== -5) { const pos = t.value.indexOf('\n\n') + 2; t.setSelectionRange(pos, pos); }
+  if (testoPronto == null && k < 0 && k !== -4 && k !== -5) { const pos = t.value.indexOf('\n\n') + 2; t.setSelectionRange(pos, pos); }
   t.focus();
 }
 
@@ -1960,8 +1989,10 @@ document.addEventListener('click', (e) => {
   if (d.scheda) mostraScheda(d.scheda);
   else if (d.apri) apriMail(d.apri, t);
   else if (d.chiudiLettore !== undefined) chiudiLettore();
-  else if (d.tono) { tonoScelto = d.tono; const m = trova(aperta); if (m) disegnaRisposte(m); }
+  else if (d.tono) { tonoScelto = d.tono; anteprimaToccata = false; const m = trova(aperta); if (m) disegnaRisposte(m); }
   else if (d.rispondi) apriBozza(d.rispondi, Number(d.sugg));
+  else if (d.scegli) { suggScelto = Number(d.scegli); anteprimaToccata = false; const m = trova(aperta); if (m) disegnaRisposte(m); }
+  else if (d.usaTesto) apriBozza(d.usaTesto, suggScelto ?? -1, $('anteprima')?.value ?? '');
   else if (d.bozzaAuto) apriBozza(d.bozzaAuto, -2);
   else if (d.permessi) apriPermessi();
   else if (d.guida) apriGuida();
@@ -2110,3 +2141,5 @@ if (elencoConti().length) {
 // Connessione: lo dico una volta, e quando torna aggiorno da solo.
 addEventListener('offline', () => { if (!$('guscio').hidden) avviso('Sei senza connessione: ti mostro le mail salvate'); });
 addEventListener('online', () => { if (!$('guscio').hidden && (DEMO || tokenAttivo())) aggiornaPosta(); });
+
+document.addEventListener('input', (e) => { if (e.target.id === 'anteprima') anteprimaToccata = true; });
