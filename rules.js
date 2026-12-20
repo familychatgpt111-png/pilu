@@ -43,7 +43,7 @@ export const scadeOggi = (m, oggi = new Date()) => trovaScadenza(m, oggi)?.getTi
 export const isNewsletter = (m) => m.unsubscribe || m.labels.includes('CATEGORY_PROMOTIONS') || m.labels.includes('CATEGORY_SOCIAL');
 
 // Le mail automatiche (noreply) non aspettano risposta.
-const automatica = (m) => /no-?reply|do-?not-?reply|notific|mailer-daemon/.test(m.fromEmail || '');
+export const automatica = (m) => /no-?reply|do-?not-?reply|notific|mailer-daemon/.test(m.fromEmail || '');
 // Giorni interi passati dalla mail (0 = oggi). Mail senza data valida: 0.
 export const giorniDa = (m, oggi = new Date()) => (m.date > 0 ? Math.max(0, Math.round((giorno(oggi) - giorno(new Date(m.date))) / 864e5)) : 0);
 // "Grazie!", "Perfetto, ricevuto": a un ringraziamento non si risponde di nuovo.

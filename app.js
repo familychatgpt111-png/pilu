@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=56';
-import * as ms from './outlook.js?v=56';
-import * as ai from './gemini.js?v=56';
-import { straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=56';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=57';
+import * as ms from './outlook.js?v=57';
+import * as ai from './gemini.js?v=57';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=57';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -952,7 +952,7 @@ function daFareOggi() {
 function disegnaRiassunto() {
   const voci = daFareOggi();
   $('riassuntoFrase').textContent = voci.length ? (voci.length === 1 ? 'Oggi hai una cosa da fare' : `Oggi hai ${voci.length} cose da fare`) + (attese.length ? ` e ${attese.length === 1 ? 'una persona da sollecitare' : attese.length + ' persone da sollecitare'}` : '') : 'Niente da fare: nessuno ti chiede qualcosa';
-  $('riassuntoLista').innerHTML = voci.map(({ m, r }) => `<li class="riass ${r.urgente ? 'urgente' : ''}">${faccia(nome(m))}<div><b>${esc(nome(m))}</b>${r.vogliono[0] ? `<span class="riass-vuole">«${esc(r.vogliono[0])}»</span>` : `<span class="riass-vuole">${esc(m.subject)}</span>`}<span class="riass-fare">${icona('freccia')}${esc(r.fare)}</span></div><button class="chip neutro" data-apri-da-riassunto="${esc(m.id)}">Apri</button></li>`).join('')
+  $('riassuntoLista').innerHTML = voci.map(({ m, r }) => `<li class="riass ${r.urgente ? 'urgente' : ''}">${faccia(nome(m))}<div><b>${esc(nome(m))}</b>${r.vogliono[0] && !automatica(m) ? `<span class="riass-vuole">«${esc(r.vogliono[0])}»</span>` : `<span class="riass-vuole">${esc(m.subject)}</span>`}<span class="riass-fare">${icona('freccia')}${esc(r.fare)}</span></div><button class="chip neutro" data-apri-da-riassunto="${esc(m.id)}">Apri</button></li>`).join('')
     + attese.slice(0, 3).map((m) => `<li class="riass">${faccia(nome(m))}<div><b>${esc(nome(m))}</b><span class="riass-vuole">Non ti ha ancora risposto: ${esc(m.subject)}</span><span class="riass-fare">${icona('freccia')}Sollecitare</span></div><button class="chip neutro" data-sollecita="${esc(m.id)}">Sollecita</button></li>`).join('');
 }
 async function apriRiassunto() {

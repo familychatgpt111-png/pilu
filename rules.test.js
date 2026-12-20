@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { straniera, soloGrazie, serveRisposta, trovaScadenza, scadeOggi, priorita, riassunto, attivita, bozza, aspettaRisposta, suggerimenti, registro, componi, consiglioOrario, altriDestinatari } from './rules.js';
+import { automatica, straniera, soloGrazie, serveRisposta, trovaScadenza, scadeOggi, priorita, riassunto, attivita, bozza, aspettaRisposta, suggerimenti, registro, componi, consiglioOrario, altriDestinatari } from './rules.js';
 
 const oggi = new Date(2026, 11, 16); // mercoledi 16 dicembre 2026
 const mail = (o) => ({ id: '1', from: 'Mario Rossi <mario@rossi.it>', fromEmail: 'mario@rossi.it', subject: '', snippet: '', labels: [], date: 0, unsubscribe: false, lastFromMe: false, ...o });
@@ -205,4 +205,10 @@ test('riconosce le mail in altre lingue', () => {
   assert.equal(straniera('Ciao Marco, grazie per l\'ordine. Il pacco arriva lunedì, fammi sapere se hai domande o se serve altro.'), false);
   assert.equal(straniera('Hola Marco, gracias por tu pedido. Tu paquete llegará el lunes, avísanos si tienes alguna pregunta.'), true);
   assert.equal(straniera('Ok grazie'), false);
+});
+
+test('mittenti automatici', () => {
+  assert.equal(automatica({ fromEmail: 'noreply@relaxbanking.it' }), true);
+  assert.equal(automatica({ fromEmail: 'no-reply@x.it' }), true);
+  assert.equal(automatica({ fromEmail: 'sara.conti@x.it' }), false);
 });
