@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=74';
-import * as ms from './outlook.js?v=74';
-import * as ai from './gemini.js?v=74';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=74';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=75';
+import * as ms from './outlook.js?v=75';
+import * as ai from './gemini.js?v=75';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=75';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -15,7 +15,8 @@ let messaggi = [];
 let scheda = 'oggi';
 let aperta = null;
 let tonoScelto = null, suggScelto = null, anteprimaToccata = false; // tono e risposta scelti nella mail aperta
-let ricerca = null; // { q, risultati }
+let ricerca = null; // { q, risultati } (archivio: true per le mail archiviate)
+const archiviateQui = new Map(); // mail archiviate da Pilù: si vedono subito in Archiviate, anche prima che Gmail le indicizzi
 const corpi = new Map();
 let fuoriPosto = [];
 let attese = []; // mail tue senza risposta da almeno 2 giorni // mail utili finite nello spam o fuori da Posta in arrivo: { ...mail, dove, perche }
@@ -895,16 +896,16 @@ function disegnaOggi(r) {
 function disegnaPosta(r = riassunto(messaggi, leggi('persone', []), new Date(), leggi('giudizi', {}))) {
   const primo = r.ordinati[0];
   $('posta').innerHTML = `
-    ${piccio('salta', ricerca?.risposta ? 'Ho letto le tue mail della settimana' : ricerca ? 'Ecco cosa ho trovato in tutta la tua posta' : primo ? `In cima c'è ${nome(primo)}${primo.motivi[0] ? ': ' + primo.motivi[0] : ''}` : 'Questa settimana non è arrivato niente')}
-    <header class="testata"><h1>Posta</h1><p class="sec">${ricerca ? 'Risultati della ricerca. Tocca una mail per leggerla e rispondere' : VISTE[vistaPosta()][1]}</p></header>
+    ${piccio('salta', ricerca?.archivio ? 'Qui ritrovi le mail che hai archiviato' : ricerca?.risposta ? 'Ho letto le tue mail della settimana' : ricerca ? 'Ecco cosa ho trovato in tutta la tua posta' : primo ? `In cima c'è ${nome(primo)}${primo.motivi[0] ? ': ' + primo.motivi[0] : ''}` : 'Questa settimana non è arrivato niente')}
+    <header class="testata"><h1>Posta</h1><p class="sec">${ricerca?.archivio ? 'Le mail archiviate negli ultimi 30 giorni. Aprine una per rimetterla in Posta' : ricerca ? 'Risultati della ricerca. Tocca una mail per leggerla e rispondere' : VISTE[vistaPosta()][1]}</p></header>
     <form id="formCerca" class="cerca" role="search">
-      ${icona('cerca')}<input id="testoCerca" type="search" placeholder="Cerca o fai una domanda" aria-label="Cerca nella posta o fai una domanda" value="${esc(ricerca?.q || '')}" enterkeyhint="search">
+      ${icona('cerca')}<input id="testoCerca" type="search" placeholder="Cerca o fai una domanda" aria-label="Cerca nella posta o fai una domanda" value="${esc(ricerca?.archivio ? '' : ricerca?.q || '')}" enterkeyhint="search">
       <button class="primario">Cerca</button>
     </form>
     ${ricerca?.risposta ? `<section class="risposta-ai" aria-live="polite"><h2>${icona('lampo')}Pilù risponde</h2><p>${esc(ricerca.risposta)}</p></section>` : ''}
-    ${ricerca?.risposta && !ricerca.risultati.length ? `<p class="sec piccolo"><button type="button" class="link" data-fine-ricerca="1">Torna alla posta</button></p>` : ricerca ? `<h2 class="sezione">${ricerca.risposta ? 'Dalle tue mail' : `Risultati per “${esc(ricerca.q)}”`} <span class="quanti">${ricerca.risultati.length}</span><button type="button" class="link" data-fine-ricerca="1" style="margin-left:auto">Torna alla posta</button></h2>
-      ${lista(ricerca.risultati, vuoto('Nessun risultato', 'Prova con un\'altra parola o con il nome di chi ti ha scritto', 'cerca'))}`
-      : `<div class="viste" role="group" aria-label="Come ordinare la posta">${Object.entries(VISTE).map(([k, [t]]) => `<button type="button" class="chip neutro vista" data-vista="${k}" aria-pressed="${k === vistaPosta()}">${t}${k !== 'importanti' && k !== 'recenti' ? ` <span class="quanti">${inVista(k, r).length}</span>` : ''}</button>`).join('')}</div>
+    ${ricerca?.risposta && !ricerca.risultati.length ? `<p class="sec piccolo"><button type="button" class="link" data-fine-ricerca="1">Torna alla posta</button></p>` : ricerca ? `<h2 class="sezione">${ricerca.archivio ? 'Archiviate' : ricerca.risposta ? 'Dalle tue mail' : `Risultati per “${esc(ricerca.q)}”`} <span class="quanti">${ricerca.risultati.length}</span><button type="button" class="link" data-fine-ricerca="1" style="margin-left:auto">Torna alla posta</button></h2>
+      ${lista(ricerca.risultati, ricerca.archivio ? vuoto('Nessuna mail archiviata', 'Quando archivi una mail la ritrovi qui', 'posta') : vuoto('Nessun risultato', 'Prova con un\'altra parola o con il nome di chi ti ha scritto', 'cerca'))}`
+      : `<div class="viste" role="group" aria-label="Come ordinare la posta">${Object.entries(VISTE).map(([k, [t]]) => `<button type="button" class="chip neutro vista" data-vista="${k}" aria-pressed="${k === vistaPosta()}">${t}${k !== 'importanti' && k !== 'recenti' ? ` <span class="quanti">${inVista(k, r).length}</span>` : ''}</button>`).join('')}<button type="button" class="chip neutro vista" data-archiviate="1">${icona('archivia')}Archiviate</button></div>
         ${vistaPosta() === 'importanti' ? postaOrdinata(r.ordinati) : lista(inVista(vistaPosta(), r), vuoto(...VUOTI[vistaPosta()]), vistaPosta() !== 'recenti')}`}`;
 }
 
@@ -1080,6 +1081,7 @@ async function apriMail(id, da) {
   const copia = altriDestinatari(m, attivo);
   const fuori = fuoriPosto.find((x) => x.id === id);
   $('lettoreContenuto').innerHTML = `
+    ${!fuori && ricerca?.archivio && !m.labels.includes('INBOX') ? `<div class="fuori-mail lettore-fuori"><p class="fuori-titolo">${icona('archivia')}Questa mail è archiviata</p><p class="fuori-perche">Non è in Posta in arrivo. Se ti serve ancora, rimettila lì</p><div class="fuori-azioni"><button class="primario" data-rimetti-arch="${esc(id)}">Rimettila in Posta</button></div></div>` : ''}
     ${fuori ? `<div class="fuori-mail lettore-fuori"><p class="fuori-titolo">${icona('avviso')}${fuori.dove === 'spam' ? `È ${nelloSpam()}, ma ti serve` : 'Non è in Posta in arrivo, ma ti serve'}</p><p class="fuori-perche">${esc(fuori.perche.charAt(0).toUpperCase() + fuori.perche.slice(1))}</p><div class="fuori-azioni"><button class="primario" data-rimetti="${esc(id)}">Rimettila in Posta</button></div></div>` : ''}
     ${motivi(m)}
     <h2 class="lettore-oggetto">${esc(m.subject || '(senza oggetto)')}</h2>
@@ -1159,7 +1161,7 @@ async function riassumiImportanti() {
     .filter((m) => !isNewsletter(m) && !aiDi(m.id) && g[m.id]?.voto !== 0 && Date.now() - m.date < 7 * 864e5).slice(0, 25);
   if (!da.length) return;
   riassumendo = true;
-  // 3 alla volta: così quando apri una mail il riassunto è già pronto, senza aspettare
+  // 2 alla volta: abbastanza veloce, senza superare il limite al minuto della quota gratuita
   const coda = [...da];
   const lavora = async () => {
     for (let m; (m = coda.shift());) {
@@ -1168,7 +1170,7 @@ async function riassumiImportanti() {
       await chiediAI(m, testo, false);
     }
   };
-  try { await Promise.all([lavora(), lavora(), lavora()]); } finally { riassumendo = false; }
+  try { await Promise.all([lavora(), lavora()]); } finally { riassumendo = false; }
   if (attivo === per && aperta === null) disegna();
 }
 async function chiediAI(m, testo, veloce = true) {
@@ -1184,10 +1186,14 @@ async function chiediAI(m, testo, veloce = true) {
     if (attivo === per) salva('ai', Object.fromEntries(Object.entries({ ...leggi('ai', {}), [m.id]: r }).slice(-80)));
   } catch (e) {
     // niente avvisi: si vede il riassunto semplice. Limite finito o chiave sbagliata: pausa, poi si riprova.
-    if (e.message === 'limite') pausaAI = Date.now() + 10 * 6e4;
+    localStorage.setItem('pilu:erroreAI', JSON.stringify({ quando: Date.now(), cosa: e instanceof TypeError ? 'rete' : e.message || e.name }));
+    if (e.message === 'limite') pausaAI = Date.now() + 2 * 6e4;
     else if (e.message === 'chiave') { pausaAI = Date.now() + 60 * 6e4; localStorage.removeItem('pilu:modelli'); }
-  } finally { aiInCorso.delete(m.id); }
-  if (aperta === m.id && attivo === per) { disegnaInBreve(m, testo); disegnaRisposte(m); }
+  } finally {
+    aiInCorso.delete(m.id);
+    // sempre, anche se l'AI non è partita: così «Sto leggendo la mail…» non resta mai sullo schermo
+    if (aperta === m.id && attivo === per) { disegnaInBreve(m, testo); disegnaRisposte(m); }
+  }
 }
 // Gemini dà un voto alle mail nuove (una richiesta per tutte) e Pilù le riordina. Salvati per account.
 let giudicando = false;
@@ -1225,17 +1231,20 @@ function faiPulizia() {
   const via = inutili();
   if (!via.length) return;
   const ids = new Set(via.map((m) => m.id));
+  via.forEach((m) => archiviateQui.set(m.id, { ...m, labels: m.labels.filter((x) => x !== 'INBOX'), per: attivo }));
   messaggi = messaggi.filter((m) => !ids.has(m.id));
   disegna();
   faiPunto(); // il punto non deve più parlare delle mail appena archiviate
   modificaTante(via, { removeLabelIds: ['INBOX'] }).then((fallite) => {
     if (!fallite.length) return;
+    fallite.forEach((m) => archiviateQui.delete(m.id));
     // quelle non archiviate tornano visibili: l'app mostra sempre com'è davvero la posta
     messaggi.push(...fallite.filter((m) => !trova(m.id)));
     disegna();
     avviso(fallite.length === via.length ? `Archiviazione non riuscita su ${nomePosta()}: riprova tra poco` : `${fallite.length} mail non si sono archiviate su ${nomePosta()}: sono ancora qui, riprova`);
   });
-  avviso(via.length === 1 ? 'Una mail archiviata' : `${via.length} mail archiviate`, { etichetta: 'Annulla', fn: () => {
+  avviso((via.length === 1 ? 'Una mail archiviata' : `${via.length} mail archiviate`) + ': le ritrovi in Posta › Archiviate', { etichetta: 'Annulla', fn: () => {
+    via.forEach((m) => archiviateQui.delete(m.id));
     messaggi.push(...via.filter((m) => !trova(m.id)));
     disegna();
     modificaTante(via, { addLabelIds: ['INBOX'] });
@@ -1350,9 +1359,11 @@ function archivia(id) {
   const m = trova(id);
   if (!m) return;
   chiudiLettore();
+  archiviateQui.set(id, { ...m, labels: m.labels.filter((x) => x !== 'INBOX'), per: attivo });
   const via = (l) => l.filter((x) => x.id !== id);
   const inPosta = messaggi.some((x) => x.id === id), cercata = ricerca?.risultati.some((x) => x.id === id) ? ricerca : null;
   const rimetti = () => {
+    archiviateQui.delete(id);
     if (inPosta && !trova(id)) messaggi.push(m);
     if (cercata && cercata === ricerca && !ricerca.risultati.some((x) => x.id === id)) ricerca.risultati.push(m);
     disegna();
@@ -1361,7 +1372,7 @@ function archivia(id) {
   if (ricerca) ricerca.risultati = via(ricerca.risultati);
   disegna();
   modifica(id, { removeLabelIds: ['INBOX'] }).catch(() => { rimetti(); avviso(`Archiviazione non riuscita su ${nomePosta()}: la mail è tornata al suo posto`); });
-  avviso('Mail archiviata', { etichetta: 'Annulla', fn: () => {
+  avviso('Mail archiviata: la ritrovi in Posta › Archiviate', { etichetta: 'Annulla', fn: () => {
     rimetti();
     modifica(id, { addLabelIds: ['INBOX'] }).catch(() => {});
   } });
@@ -1657,6 +1668,41 @@ function rimettiInPosta(id) {
     fuoriPosto.push(m);
     disegna();
     avviso(`Non sono riuscito a spostarla su ${nomePosta()}: riprova`);
+  });
+}
+// Archiviate: le mail tolte da Posta in arrivo negli ultimi 30 giorni (Gmail: senza l'etichetta Posta in arrivo; Outlook: cartella Archivio).
+async function apriArchiviate(b) {
+  const per = attivo;
+  b.disabled = true; b.lastChild.textContent = 'Cerco…';
+  let dalServer = [];
+  if (!DEMO && tokenAttivo() && navigator.onLine) {
+    try { dalServer = await leggiMail(èMs() ? 'in:archive newer_than:30d' : '-in:inbox -in:spam -in:trash -in:sent -in:drafts -in:chats newer_than:30d', 30); }
+    catch { avviso(`Non riesco a leggere le archiviate da ${nomePosta()}: ti mostro quelle archiviate da qui`); }
+  }
+  if (attivo !== per) return;
+  const tutte = new Map([...archiviateQui.values()].filter((m) => m.per === per).map((m) => [m.id, m]));
+  dalServer.filter((m) => !m.labels.includes('INBOX')).forEach((m) => tutte.set(m.id, m));
+  ricerca = { q: '', archivio: true, risultati: [...tutte.values()].sort((a, c) => c.date - a.date) };
+  transizione(() => disegnaPosta());
+}
+function rimettiDaArchivio(id) {
+  if (serveAccesso()) return;
+  const m = trova(id);
+  if (!m) return;
+  chiudiLettore();
+  archiviateQui.delete(id);
+  const mail = { ...m, labels: [...new Set([...m.labels, 'INBOX'])] };
+  delete mail.per;
+  if (ricerca?.archivio) ricerca.risultati = ricerca.risultati.filter((x) => x.id !== id);
+  if (!messaggi.some((x) => x.id === id)) messaggi.push(mail);
+  disegna();
+  avviso('Rimessa in Posta in arrivo');
+  modifica(id, { addLabelIds: ['INBOX'] }).catch(() => {
+    messaggi = messaggi.filter((x) => x.id !== id);
+    archiviateQui.set(id, { ...m, per: attivo });
+    if (ricerca?.archivio) ricerca.risultati.unshift(m);
+    disegna();
+    avviso(`Non sono riuscito a rimetterla su ${nomePosta()}: riprova`);
   });
 }
 function ignoraFuoriPosto(id) {
@@ -2158,6 +2204,8 @@ document.addEventListener('click', (e) => {
   else if (d.traduci) traduciMail(t);
   else if (d.pulizia) faiPulizia();
   else if (d.fineRicerca) { ricerca = null; transizione(() => disegnaPosta()); }
+  else if (d.archiviate) apriArchiviate(t);
+  else if (d.rimettiArch) rimettiDaArchivio(d.rimettiArch);
   else if (d.vista) { salva('vista', d.vista); transizione(() => disegnaPosta()); }
   else if (d.scorri) $(d.scorri)?.scrollIntoView({ behavior: ridotto() ? 'auto' : 'smooth', block: 'start' });
   else if (d.togli) { const l = leggi('persone', []); const via = l.splice(Number(d.togli), 1)[0]; salva('persone', l); transizione(disegna); avviso(`${via} tolto dalle persone importanti`); }

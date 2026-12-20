@@ -50,7 +50,7 @@ export function daGraph(x, io, cartelle = {}) {
 // Traduce le ricerche "alla Gmail" che usa Pilù (in:inbox newer_than:7d ...). null = in Outlook non esiste.
 export function richiestaGraph(q, quante, ora = Date.now()) {
   if (/^-in:inbox/.test(q.trim())) return null; // mail fuori da tutte le cartelle: concetto solo di Gmail
-  const cartella = /(^|\s)in:sent\b/.test(q) ? 'sentitems' : /(^|\s)in:spam\b/.test(q) ? 'junkemail' : /(^|\s)in:inbox\b/.test(q) ? 'inbox' : '';
+  const cartella = /(^|\s)in:archive\b/.test(q) ? 'archive' : /(^|\s)in:sent\b/.test(q) ? 'sentitems' : /(^|\s)in:spam\b/.test(q) ? 'junkemail' : /(^|\s)in:inbox\b/.test(q) ? 'inbox' : '';
   const giorni = (k) => Number(q.match(new RegExp(`${k}:(\\d+)d`))?.[1] || 0);
   const testo = q.replace(/(^|\s)-?(in|is|newer_than|older_than):\S+/g, ' ').replace(/\s+/g, ' ').trim();
   const p = { $top: String(quante), $select: CAMPI };

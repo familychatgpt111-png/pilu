@@ -209,13 +209,15 @@ async function genera(chiave, modelli, testo, schema, leggi) {
     generationConfig: { temperature: 0.3, responseMimeType: 'application/json', responseSchema: schema },
   });
   let errore = new Error('limite');
+  const inizio = Date.now();
   for (const modello of modelli.split(',')) {
     if (esauriti.get(modello) > Date.now()) continue;
-    try { return leggi(await chiama(chiave, `/models/${modello}:generateContent`, { method: 'POST', body: corpo, signal: AbortSignal.timeout(10000) })); }
+    if (Date.now() - inizio > 15000) break; // dopo 15 secondi basta: resta il riassunto semplice
+    try { return leggi(await chiama(chiave, `/models/${modello}:generateContent`, { method: 'POST', body: corpo, signal: AbortSignal.timeout(12000) })); }
     catch (e) {
       errore = e;
       if (e.message === 'chiave') throw e;
-      if (e.message === 'limite') esauriti.set(modello, Date.now() + 60 * 6e4);
+      if (e.message === 'limite') esauriti.set(modello, Date.now() + 2 * 6e4); // di solito è il limite al minuto: si riprova presto
       if (e.message === 'errore 404') esauriti.set(modello, Date.now() + 864e5); // modello ritirato da Google
     }
   }

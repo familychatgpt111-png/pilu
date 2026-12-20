@@ -58,3 +58,9 @@ test('erroreAccessoMs: blocchi aziendali spiegati', async () => {
   assert.match(erroreAccessoMs('server_error', 'AADSTS12345: boh'), /codice Microsoft 12345/);
   assert.equal(erroreAccessoMs(), 'Accesso non riuscito. Riprova.');
 });
+
+test('richiestaGraph: le archiviate sono nella cartella Archivio', () => {
+  const p = richiestaGraph('in:archive newer_than:30d', 30, Date.UTC(2026, 11, 20));
+  assert.match(p, /^\/mailFolders\/archive\/messages\?/);
+  assert.match(decodeURIComponent(p), /receivedDateTime ge 2026-11-20/);
+});

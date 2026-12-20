@@ -5,7 +5,7 @@
 var GOOGLE_CLIENT_ID = '437706403943-dhap195ml1rq2krors1jaamg89fcumsc.apps.googleusercontent.com';
 var GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 var PROGETTO = 'gen-lang-client-0513941976'; // progetto "Default Gemini Project" di AI Studio, senza fatturazione: solo il gratis
-var AL_GIORNO = 300;   // richieste al giorno per persona
+var AL_GIORNO = 800;   // richieste al giorno per persona (riassunti in background compresi)
 var DEMO_AL_GIORNO = 60; // richieste al giorno in tutto per la prova senza account
 
 function doPost(e) {
