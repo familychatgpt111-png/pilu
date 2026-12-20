@@ -811,3 +811,7 @@ dialog::backdrop { background: rgba(30, 27, 58, 0.35); backdrop-filter: blur(3px
 .risposta-ai { margin: 16px 0 4px; padding: 16px 18px; border-radius: 20px; background: rgba(255, 255, 255, 0.85); box-shadow: 0 1px 2px rgba(30, 27, 58, 0.06); }
 .risposta-ai h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--sec); }
 .risposta-ai p { margin: 0; font-size: 16px; line-height: 1.5; color: var(--testo); }
+
+/* Aiuti di Gemini sotto il testo della risposta */
+.aiuti { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
+.aiuti button:disabled { opacity: 0.6; }

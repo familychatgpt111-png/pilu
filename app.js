@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=48';
-import * as ms from './outlook.js?v=48';
-import * as ai from './gemini.js?v=48';
-import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=48';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=49';
+import * as ms from './outlook.js?v=49';
+import * as ai from './gemini.js?v=49';
+import { efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=49';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -1649,7 +1649,8 @@ const GUIDA = [
   ['oggi', 'Oggi', 'Chi aspetta una tua risposta e cosa scade oggi'],
   ['posta', 'Posta', 'Tutte le mail, le importanti in alto. Scorri una mail a sinistra per archiviarla'],
   ['lampo', 'Riassunto', 'Ogni mail ti dice in due righe cosa chiede e cosa devi fare'],
-  ['matita', 'Rispondere', 'Apri una mail e scegli cosa dire: scrivo io il testo, tu lo controlli e lo invii'],
+  ['matita', 'Rispondere', 'Apri una mail e scegli cosa dire: scrivo io il testo, tu lo controlli e lo invii. Con Più corto o Più gentile lo sistemo io'],
+  ['cerca', 'Domande', 'Nella ricerca puoi chiedere, per esempio «cosa mi ha chiesto Giulia?»: ti rispondo leggendo le mail'],
   ['attivita', 'Da fare', 'Le cose che le mail ti chiedono. Tocca il cerchio quando le hai fatte'],
   ['aggiorna', 'Mail nuove', 'Tira giù la pagina per controllare se è arrivato qualcosa'],
   ['piu', 'Più account', 'Gmail, Outlook e Hotmail insieme: tocca Aggiungi account in alto'],
@@ -1711,11 +1712,28 @@ function apriBozza(id, k) {
   const opz = { tono, mioNome: mioNome() };
   $('bozzaNota').textContent = leggi('firma', '') ? 'Controlla il testo: puoi cambiarlo come vuoi prima di inviare.' : 'Controlla il testo prima di inviare. La firma la puoi cambiare in Impostazioni.';
   $('bozzaTesto').value = k === -5 ? componi(m, aiDi(m.id)?.risposta || '', opz) : k === -4 ? sollecito(m, opz) : k === -2 ? leggi('bozze', {})[m.id]?.testo || '' : k >= 0 ? suggerimenti(m, opz)[k]?.testo || '' : componi(m, '', opz);
+  $('bozzaAiuti').hidden = !AI_GUARDIANO;
   mostraBozza();
   const t = $('bozzaTesto');
   if (k < 0 && k !== -4 && k !== -5) { const pos = t.value.indexOf('\n\n') + 2; t.setSelectionRange(pos, pos); }
   t.focus();
 }
+
+// Gemini sistema il testo della risposta; con Annulla torna com'era.
+$('bozzaAiuti').onclick = async (e) => {
+  const b = e.target.closest('[data-sistema]');
+  if (!b) return;
+  const t = $('bozzaTesto'), prima = t.value, bottoni = [...$('bozzaAiuti').querySelectorAll('button')], etichetta = b.textContent;
+  if (!prima.trim()) return;
+  bottoni.forEach((x) => (x.disabled = true)); b.textContent = 'Sistemo…';
+  try {
+    const g = await aiPronta();
+    if (!g) throw new Error('spento');
+    const nuovo = await ai.sistema(g.chiave, g.modello, prima, b.dataset.sistema);
+    if (t.value === prima) { t.value = nuovo; avviso('Testo sistemato: controllalo prima di inviare', { etichetta: 'Annulla', fn: () => { t.value = prima; } }); }
+  } catch { avviso('Non riesco a sistemarlo adesso: riprova tra poco'); }
+  finally { bottoni.forEach((x) => (x.disabled = false)); b.textContent = etichetta; }
+};
 
 $('finestraBozza').onclose = async () => {
   if ($('finestraBozza').returnValue !== 'invia' || !inRisposta) return;
