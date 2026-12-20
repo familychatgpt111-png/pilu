@@ -119,7 +119,7 @@ function conRiserva(corpo) {
     var r = UrlFetchApp.fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'post', contentType: 'application/json', muteHttpExceptions: true,
       headers: { Authorization: 'Bearer ' + chiave },
-      payload: JSON.stringify({ model: 'llama-3.3-70b-versatile', temperature: 0.3, messages: [{ role: 'user', content: testo }], response_format: schema ? { type: 'json_object' } : undefined }),
+      payload: JSON.stringify({ model: 'openai/gpt-oss-120b', temperature: 0.3, messages: [{ role: 'user', content: testo }], response_format: schema ? { type: 'json_object' } : undefined }),
     });
     if (r.getResponseCode() !== 200) return null;
     var out = JSON.parse(r.getContentText()).choices[0].message.content;
@@ -132,6 +132,10 @@ function provaRiserva() {
   var chiave = PropertiesService.getScriptProperties().getProperty('GROQ_KEY');
   if (!chiave) return Logger.log('GROQ_KEY manca nelle Proprietà dello script');
   var r = UrlFetchApp.fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + chiave },
-    payload: JSON.stringify({ model: 'llama-3.3-70b-versatile', messages: [{ role: 'user', content: 'Rispondi con la parola: pronto' }] }) });
+    payload: JSON.stringify({ model: 'openai/gpt-oss-120b', messages: [{ role: 'user', content: 'Rispondi con la parola: pronto' }] }) });
   Logger.log('Groq risponde ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 300));
+  var l = UrlFetchApp.fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: 'Bearer ' + chiave }, muteHttpExceptions: true });
+  Logger.log((JSON.parse(l.getContentText()).data || []).map(function (x) { return x.id; }).join(', '));
+  // come la usa Pilù: con lo schema la risposta deve essere JSON
+  Logger.log(conRiserva(JSON.stringify({ contents: [{ parts: [{ text: 'Riassumi: Marco chiede se domani alle 10 va bene per la riunione.' }] }], generationConfig: { responseSchema: { type: 'OBJECT', properties: { riassunto: { type: 'STRING' } } } } })));
 }
