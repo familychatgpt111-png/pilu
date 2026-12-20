@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=66';
-import * as ms from './outlook.js?v=66';
-import * as ai from './gemini.js?v=66';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=66';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=67';
+import * as ms from './outlook.js?v=67';
+import * as ai from './gemini.js?v=67';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=67';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -1008,6 +1008,7 @@ function disegnaRisposte(m) {
     <h3>${pronta ? 'Oppure rispondi in un altro modo' : 'Rispondi'}</h3>
     <p class="sec piccolo passo">1. Scegli il tono</p>
     <div class="toni" role="radiogroup" aria-label="Tono della risposta">${TONI.map(([k, t]) => `<button role="radio" aria-checked="${k === tono}" data-tono="${k}">${t}</button>`).join('')}</div>
+    <p class="nota tono-nota">${tonoScelto ? 'Hai scelto tu il tono' : 'Il tono l\'ho scelto io in base a come ti hanno scritto'}</p>
     <p class="sec piccolo passo">2. Scegli cosa rispondere: il testo cambia subito qui sotto</p>
     <div class="chip-riga" role="radiogroup" aria-label="Cosa rispondere">
       ${daAI ? `<button class="chip ai" role="radio" aria-checked="${scelta === -5}" data-scegli="-5">${icona('lampo')}Su misura</button>` : ''}
@@ -1016,7 +1017,6 @@ function disegnaRisposte(m) {
     </div>
     <textarea id="anteprima" class="anteprima" rows="8" aria-label="Testo della risposta, puoi cambiarlo">${esc(testoScelto)}</textarea>
     <button class="primario usa-testo" data-usa-testo="${esc(m.id)}">${icona('invia')}Rivedi e invia</button>
-    <p class="nota">${tonoScelto ? 'Hai scelto tu il tono' : 'Il tono l\'ho scelto io in base a come ti hanno scritto'}</p>
     <button class="secondario" data-attivita="${esc(m.id)}">${icona('attivita')}Aggiungi alle cose da fare</button>`;
 }
 
