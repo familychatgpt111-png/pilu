@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=78';
-import * as ms from './outlook.js?v=78';
-import * as ai from './gemini.js?v=78';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=78';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=79';
+import * as ms from './outlook.js?v=79';
+import * as ai from './gemini.js?v=79';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=79';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -78,10 +78,33 @@ async function aiPronta() {
 const trova = (id) => messaggi.find((x) => x.id === id) || ricerca?.risultati.find((x) => x.id === id) || fuoriPosto.find((x) => x.id === id) || attese.find((x) => x.id === id);
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js');
+  navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch(() => {});
   // Tocco su una notifica: apre la mail giusta.
   navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.apri && trova(e.data.apri)) { mostraScheda('posta'); apriMail(e.data.apri); } });
 }
+
+// L'app installata sul telefono resta aperta in sottofondo per giorni: quando torni su Pilù (e ogni 15 minuti)
+// controllo se è uscita una versione nuova e, se non stai leggendo o scrivendo, la carico da sola.
+const VERSIONE = new URL(import.meta.url).searchParams.get('v') || '';
+let versioneNuova = false;
+async function controllaVersione() {
+  if (DEMO || !navigator.onLine || !VERSIONE) return;
+  try {
+    const html = await fetch('./?nuova=' + Date.now(), { cache: 'no-store' }).then((r) => r.text());
+    const v = html.match(/app\.js\?v=(\d+)/)?.[1];
+    if (v && v !== VERSIONE) versioneNuova = true;
+  } catch { return; }
+  ricaricaSePuoi();
+}
+function ricaricaSePuoi() {
+  if (!versioneNuova || document.hidden || aperta !== null || document.querySelector('dialog[open]')) return;
+  location.reload();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) controllaVersione(); });
+setInterval(controllaVersione, 15 * 6e4);
+setTimeout(controllaVersione, 5000);
+// appena chiudi una mail o una finestra, se c'è la versione nuova la carico
+document.addEventListener('close', () => setTimeout(ricaricaSePuoi, 400), true);
 
 // ---------- Icone (stile lucide) ----------
 const P = {
@@ -1358,6 +1381,7 @@ function disiscrivi(id) {
 
 let lettoreDa = null;
 function chiudiLettore() {
+  setTimeout(ricaricaSePuoi, 600);
   if (aperta === null) return;
   aperta = null;
   const l = $('lettore');
