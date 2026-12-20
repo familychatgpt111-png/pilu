@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=76';
-import * as ms from './outlook.js?v=76';
-import * as ai from './gemini.js?v=76';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=76';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=77';
+import * as ms from './outlook.js?v=77';
+import * as ai from './gemini.js?v=77';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=77';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -54,10 +54,15 @@ const nomePosta = (chi = attivo) => (èMs(chi) ? 'Outlook' : 'Gmail');
 const nomeServizio = (chi = attivo) => (èMs(chi) ? 'Microsoft' : 'Google');
 // Riassunti intelligenti: Gemini attraverso il guardiano di Pilù (config.js), che parla con Google senza chiavi nel sito. Vuoto = riassunto semplice.
 let pausaAI = 0; // dopo un errore (limite gratis finito, chiave sbagliata) per un po' non si riprova
+let motivoAI = ''; // perché l'ultimo riassunto intelligente non è arrivato: si vede in piccolo sotto quello semplice
 async function aiPronta() {
-  if (!AI_GUARDIANO || Date.now() < pausaAI || !navigator.onLine) return null;
-  const chiave = { guardiano: AI_GUARDIANO, token: DEMO ? '' : tokenAttivo(), tipo: DEMO ? 'demo' : èMs() ? 'ms' : 'google' };
-  if (!DEMO && !chiave.token) return null; // accesso scaduto: il guardiano non mi farebbe passare
+  if (!AI_GUARDIANO) return null;
+  if (!navigator.onLine) { motivoAI = 'sei senza internet'; return null; }
+  if (Date.now() < pausaAI) { motivoAI = 'Gemini è pieno, riprovo tra poco'; return null; }
+  // all'apertura dopo ore l'accesso è scaduto: prima lo rinnovo, poi chiedo il riassunto (prima qui si rinunciava)
+  const token = DEMO ? '' : tokenAttivo() || (await rinnovaMs(attivo));
+  const chiave = { guardiano: AI_GUARDIANO, token, tipo: DEMO ? 'demo' : èMs() ? 'ms' : 'google' };
+  if (!DEMO && !chiave.token) { motivoAI = `accesso a ${nomePosta()} scaduto`; return null; }
   // La lista dei modelli si rinnova una volta al giorno (i modelli cambiano). Se il guardiano è lento a partire,
   // non si spegne l'AI per mezz'ora: si usa una lista sicura e si riprova più tardi.
   let modello = localStorage.getItem('pilu:modelli');
@@ -1182,11 +1187,13 @@ async function chiediAI(m, testo, veloce = true) {
     if (!g) return;
     const r = await ai.riassumi(g.chiave, g.modello, m, testo, { io: mioNome() || per, tono: tonoDi(m), veloce });
     riassuntiAI.set(m.id, r);
+    motivoAI = '';
     // salvati per account (si cancellano con Scollega): riaprendo la mail non si rifà la richiesta
     if (attivo === per) salva('ai2', Object.fromEntries(Object.entries({ ...leggi('ai2', {}), [m.id]: r }).slice(-80)));
   } catch (e) {
     // niente avvisi: si vede il riassunto semplice. Limite finito o chiave sbagliata: pausa, poi si riprova.
     localStorage.setItem('pilu:erroreAI', JSON.stringify({ quando: Date.now(), cosa: e instanceof TypeError ? 'rete' : e.message || e.name }));
+    motivoAI = e.message === 'limite' ? 'Gemini è pieno, riprovo tra poco' : e.message === 'chiave' ? 'il guardiano non riconosce il tuo accesso' : e instanceof TypeError ? 'il guardiano non risponde' : `errore (${e.message || e.name})`;
     if (e.message === 'limite') pausaAI = Date.now() + 2 * 6e4;
     else if (e.message === 'chiave') { pausaAI = Date.now() + 60 * 6e4; localStorage.removeItem('pilu:modelli'); }
   } finally {
@@ -1311,6 +1318,7 @@ function disegnaInBreve(m, testo) {
   box.innerHTML = `<section class="in-breve" aria-label="Riassunto al volo"><h3>${icona('lampo')}Riassunto al volo</h3>
     ${a?.riassunto ? `<p class="breve-riassunto">${esc(a.riassunto)}</p>` : ''}
     ${!a && aiInCorso.has(m.id) ? '<p class="breve-ai">Sto leggendo la mail…</p>' : ''}
+    ${!a && !aiInCorso.has(m.id) && motivoAI && !isNewsletter(m) ? `<p class="breve-motivo">Riassunto semplice: ${esc(motivoAI)}</p>` : ''}
     ${r.vogliono.length ? `<p class="breve-etichetta">Cosa ti chiede</p>${r.vogliono.map((f) => `<p class="breve-frase">«${esc(f)}»</p>`).join('')}` : ''}
     <p class="breve-etichetta">Cosa devi fare</p><p class="breve-fare ${r.daFare ? '' : 'niente'}">${esc(r.fare)}</p>
     ${righe.length ? `<ul>${righe.join('')}</ul>` : ''}</section>`;
