@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=73';
-import * as ms from './outlook.js?v=73';
-import * as ai from './gemini.js?v=73';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=73';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=74';
+import * as ms from './outlook.js?v=74';
+import * as ai from './gemini.js?v=74';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=74';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -896,7 +896,7 @@ function disegnaPosta(r = riassunto(messaggi, leggi('persone', []), new Date(), 
   const primo = r.ordinati[0];
   $('posta').innerHTML = `
     ${piccio('salta', ricerca?.risposta ? 'Ho letto le tue mail della settimana' : ricerca ? 'Ecco cosa ho trovato in tutta la tua posta' : primo ? `In cima c'è ${nome(primo)}${primo.motivi[0] ? ': ' + primo.motivi[0] : ''}` : 'Questa settimana non è arrivato niente')}
-    <header class="testata"><h1>Posta</h1><p class="sec">${ricerca ? 'Le mail degli ultimi 7 giorni. Tocca una mail per leggerla e rispondere' : VISTE[vistaPosta()][1]}</p></header>
+    <header class="testata"><h1>Posta</h1><p class="sec">${ricerca ? 'Risultati della ricerca. Tocca una mail per leggerla e rispondere' : VISTE[vistaPosta()][1]}</p></header>
     <form id="formCerca" class="cerca" role="search">
       ${icona('cerca')}<input id="testoCerca" type="search" placeholder="Cerca o fai una domanda" aria-label="Cerca nella posta o fai una domanda" value="${esc(ricerca?.q || '')}" enterkeyhint="search">
       <button class="primario">Cerca</button>
@@ -1096,7 +1096,8 @@ async function apriMail(id, da) {
   const l = $('lettore');
   l.hidden = false;
   $('velo').hidden = false;
-  requestAnimationFrame(() => { l.classList.add('aperto'); $('velo').classList.add('visibile'); });
+  // se intanto la mail è stata chiusa (tocco veloce, cambio scheda) non la riapro
+  requestAnimationFrame(() => { if (aperta !== id) return; l.classList.add('aperto'); $('velo').classList.add('visibile'); });
   l.querySelector('[data-chiudi-lettore]').focus({ preventScroll: true });
   lettoreDa = da;
   // Aprirla qui vale come leggerla, anche su Gmail.
