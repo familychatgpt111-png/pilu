@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=67';
-import * as ms from './outlook.js?v=67';
-import * as ai from './gemini.js?v=67';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=67';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=68';
+import * as ms from './outlook.js?v=68';
+import * as ai from './gemini.js?v=68';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=68';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -690,8 +690,11 @@ async function segnoPosta() {
   if (èMs()) { const { value = [] } = await gmail('/mailFolders/inbox/messages?$top=1&$select=id&$orderby=receivedDateTime desc'); return value[0]?.id || ''; }
   return String((await gmail('/profile')).historyId || '');
 }
+let ultimoGuardo = 0;
 async function guardaNuove() {
-  if (DEMO || document.hidden || aggiornando || !navigator.onLine || $('guscio').hidden || !tokenAttivo()) return;
+  if (document.hidden && Date.now() - ultimoGuardo < 55e3) return; // in secondo piano basta una volta al minuto
+  ultimoGuardo = Date.now();
+  if (DEMO || aggiornando || !navigator.onLine || $('guscio').hidden || !tokenAttivo()) return;
   const per = attivo;
   const s = await segnoPosta().catch(() => '');
   if (!s || attivo !== per) return;
@@ -704,7 +707,34 @@ async function guardaNuove() {
   if (!ok || attivo !== per) return;
   segnoVisto = per + '|' + s;
   const nuove = messaggi.filter((m) => !prima.has(m.id) && !m.lastFromMe);
-  if (nuove.length) avviso(nuove.length === 1 ? `Nuova mail da ${nome(nuove[0])}` : `Sono arrivate ${nuove.length} mail nuove`);
+  if (!nuove.length) return;
+  if (!document.hidden) avviso(nuove.length === 1 ? `Nuova mail da ${nome(nuove[0])}` : `Sono arrivate ${nuove.length} mail nuove`);
+  avvisaNuove(nuove, per);
+}
+// Notifiche delle mail nuove, secondo quanto contano: le importanti restano sullo schermo e vibrano.
+async function avvisaNuove(nuove, per) {
+  const scelta = leggi('notificheMail', 'importanti');
+  if (scelta === 'nessuna') return;
+  // L'importanza la decide Gemini leggendo la mail e il contesto (chi scrive, cosa chiede, conseguenze).
+  // Se un giudizio è già in corso aspetto che finisca, poi faccio giudicare le mail nuove rimaste.
+  for (let i = 0; giudicando && i < 40; i++) await new Promise((r) => setTimeout(r, 500));
+  await giudicaAI().catch(() => {});
+  if (attivo !== per) return;
+  const g = leggi('giudizi', {}), persone = leggi('persone', []);
+  for (const m of nuove.slice(0, 5)) {
+    const voto = g[m.id]?.voto;
+    const { punti, motivi } = priorita(m, persone, new Date(), g[m.id]);
+    const persona = motivi.includes('persona importante');
+    // Con Gemini: 3 = importante (resta sullo schermo e vibra), 2 = da vedere (notifica normale), 0-1 niente.
+    // Senza Gemini (non risponde): regole prudenti, e nel dubbio una notifica normale invece del silenzio.
+    const alta = persona || (voto !== undefined ? voto === 3 : punti >= 6);
+    const conta = alta || (voto !== undefined ? voto >= 2 : !isNewsletter(m) && punti >= 3);
+    if (!conta && scelta === 'importanti') continue;
+    if (scelta === 'tutte' && (voto === 0 || (voto === undefined && isNewsletter(m)))) continue;
+    const perche = g[m.id]?.perche || motivi[0] || '';
+    notifica(alta ? `Importante: ${nome(m)}` : `Nuova mail da ${nome(m)}`, [m.subject, perche].filter(Boolean).join(' · '), 'nuova-' + m.id,
+      { livello: alta ? 'alta' : 'normale', id: m.id, toast: false });
+  }
 }
 setInterval(guardaNuove, 20e3);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(guardaNuove, 1500); });
@@ -1706,6 +1736,9 @@ function disegnaImpostazioni() {
 
     <h2 class="sezione">Permessi</h2>
     <div class="lista"><div class="persona"><span>${riassuntoPermessi()}</span><button class="secondario" data-permessi="1">Controlla</button></div></div>
+    <h2 class="sezione">Notifiche delle mail nuove</h2>
+    <div class="toni" role="radiogroup" aria-label="Notifiche delle mail nuove">${[['importanti', 'Solo importanti'], ['tutte', 'Tutte'], ['nessuna', 'Nessuna']].map(([k, t]) => `<button role="radio" aria-checked="${leggi('notificheMail', 'importanti') === k}" data-notif="${k}">${t}</button>`).join('')}</div>
+    <p class="nota tono-nota">Le importanti restano sullo schermo e vibrano. Arrivano mentre Pilù è aperta o in secondo piano.</p>
 
     <h2 class="sezione">Risposta automatica</h2>
     <label class="interruttore">
@@ -1815,11 +1848,13 @@ function togliBozza(id) {
   disegna();
 }
 
-async function notifica(titolo, testo, tag) {
-  if (!document.hidden) avviso(titolo);
+// livello: 'alta' resta sullo schermo e vibra (mail importanti), 'bassa' arriva in silenzio.
+async function notifica(titolo, testo, tag, { livello = 'normale', id = tag, toast = true } = {}) {
+  if (!document.hidden && toast) avviso(titolo);
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   const reg = await navigator.serviceWorker?.getRegistration();
-  const opz = { body: testo, icon: 'icon-192.png', badge: 'icon-192.png', tag, data: { id: tag } };
+  const opz = { body: testo, icon: 'icon-192.png', badge: 'icon-192.png', tag, data: { id }, renotify: livello === 'alta',
+    requireInteraction: livello === 'alta', silent: livello === 'bassa', vibrate: livello === 'alta' ? [200, 100, 200] : livello === 'bassa' ? [] : [120] };
   if (reg) reg.showNotification(titolo, opz);
   else new Notification(titolo, opz);
 }
@@ -1900,7 +1935,7 @@ function disegnaPermessi() {
   $('permessiLista').innerHTML = [
     voce('gmail', 'lucchetto', `Accesso a ${nomePosta()}`, 'Per leggere le mail, preparare le bozze e inviare solo le risposte che confermi tu', gmailOk,
       `<button type="button" class="primario" data-aggiungi="1">Accedi</button>`),
-    voce('notifiche', 'campanella', 'Notifiche', 'Ti avviso quando preparo una risposta in bozza o quando l\'accesso scade',
+    voce('notifiche', 'campanella', 'Notifiche', 'Ti avviso quando arriva una mail importante, quando preparo una risposta in bozza o quando l\'accesso scade',
       n === 'granted',
       n === 'default' ? '<button type="button" class="primario" data-perm="notifiche">Attiva</button>' : `<span class="pill-no">${n === 'assente' ? 'Non ancora' : 'Bloccate'}</span>`,
       n === 'default' ? null : pn.passi, n === 'default' ? null : pn.link),
@@ -1941,7 +1976,7 @@ function apriPermessi() {
 async function chiediPermesso(tipo) {
   if (tipo === 'notifiche') {
     const esito = await Notification.requestPermission();
-    if (esito === 'granted') notifica('Notifiche attive', 'Ti avviso qui quando preparo una risposta per te.', 'prova');
+    if (esito === 'granted') notifica('Notifiche attive', 'Ti avviso qui quando arriva una mail importante o preparo una risposta per te.', 'prova');
   }
   if (tipo === 'installa' && richiestaInstalla) {
     richiestaInstalla.prompt();
@@ -2086,6 +2121,7 @@ document.addEventListener('click', (e) => {
   else if (d.apri) apriMail(d.apri, t);
   else if (d.chiudiLettore !== undefined) chiudiLettore();
   else if (d.tono) { tonoScelto = d.tono; anteprimaToccata = false; const m = trova(aperta); if (m) disegnaRisposte(m); }
+  else if (d.notif) { salva('notificheMail', d.notif); disegnaImpostazioni(); if (d.notif !== 'nessuna' && 'Notification' in window && Notification.permission === 'default') chiediPermesso('notifiche'); }
   else if (d.rispondi) apriBozza(d.rispondi, Number(d.sugg));
   else if (d.scegli) { suggScelto = Number(d.scegli); anteprimaToccata = false; const m = trova(aperta); if (m) disegnaRisposte(m); }
   else if (d.usaTesto) apriBozza(d.usaTesto, suggScelto ?? -1, $('anteprima')?.value ?? '');
