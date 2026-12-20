@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=71';
-import * as ms from './outlook.js?v=71';
-import * as ai from './gemini.js?v=71';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=71';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=72';
+import * as ms from './outlook.js?v=72';
+import * as ai from './gemini.js?v=72';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=72';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -64,7 +64,7 @@ async function aiPronta() {
     try { modello = await ai.modelloPer(chiave); localStorage.setItem('pilu:modelli', modello); localStorage.setItem('pilu:modelliQuando', String(Date.now())); }
     catch (e) {
       if (e.message === 'chiave') { pausaAI = Date.now() + 5 * 6e4; return null; }
-      modello ||= 'gemini-2.5-flash,gemini-2.5-flash-lite';
+      modello ||= 'gemini-3.5-flash-lite,gemini-3.1-flash-lite';
     }
   }
   return { chiave, modello };
@@ -632,6 +632,7 @@ async function avvia({ conIntro = true } = {}) {
     localStorage.setItem(CHIAVE_ULTIMO, attivo);
     ultimoAggiornamento = Date.now();
     disegna();
+    riassumiImportanti(); // subito, senza aspettare i voti: così aprendo una mail il riassunto c'è già
     giudicaAI().then(() => { faiPunto(); riassumiImportanti(); });
     if (leggi('auto', false)) { preparaBozze(messaggi); avviaAuto(); }
     if (inSospeso) setTimeout(riapriSospeso, 600);
