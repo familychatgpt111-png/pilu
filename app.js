@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=63';
-import * as ms from './outlook.js?v=63';
-import * as ai from './gemini.js?v=63';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=63';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=64';
+import * as ms from './outlook.js?v=64';
+import * as ai from './gemini.js?v=64';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=64';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -174,6 +174,16 @@ function festaPilu(p) {
 
 // ---------- Accesso ----------
 let client;
+// Il guardiano (lo stesso dei riassunti) sa rinnovare l'accesso Gmail solo se ha il segreto di Google: lo chiedo una volta al giorno.
+const alGuardiano = (dati) => (AI_GUARDIANO ? fetch(AI_GUARDIANO, { method: 'POST', body: JSON.stringify(dati) }).then((x) => x.json()).catch(() => null) : Promise.resolve(null));
+let puòRinnovare = localStorage.getItem('pilu:rinnovoGoogle') || 'no';
+if (!DEMO && Date.now() - Number(localStorage.getItem('pilu:rinnovoGoogleQuando') || 0) > 864e5) {
+  alGuardiano({ azione: 'stato' }).then((x) => {
+    if (x?.stato !== 200) return;
+    puòRinnovare = x.testo;
+    localStorage.setItem('pilu:rinnovoGoogle', x.testo); localStorage.setItem('pilu:rinnovoGoogleQuando', String(Date.now()));
+  });
+}
 function chiediAccesso(email = '') {
   $('errore').textContent = '';
   if (DEMO) return entraDemo(email);
@@ -183,35 +193,56 @@ function chiediAccesso(email = '') {
     $('errore').innerHTML = 'Pilù non è ancora collegata a Google: tra poco potrai entrare con la tua Gmail. Intanto puoi <a href="?demo">provarla con mail di esempio</a>.';
     return;
   }
+  const erroreGoogle = (e) => (rinnovoZitto ? (rinnovoZitto = false, disegnaCollegamento()) : errore(e.type === 'popup_closed' ? 'Hai chiuso la finestra di Google prima di finire.'
+      : e.type === 'popup_failed_to_open' ? `Il browser ha bloccato la finestra di Google. ${mobile ? 'Tocca Consenti sempre nel messaggio in basso' : 'Clicca l\'icona con la finestra barrata a destra dell\'indirizzo e scegli Consenti sempre'}, poi riprova.`
+      : 'Accesso non riuscito. Riprova.'));
+  // Con il segreto nel guardiano: accesso con codice, che Pilù poi rinnova da sola senza finestre.
+  if (puòRinnovare === 'si') {
+    google.accounts.oauth2.initCodeClient({
+      client_id: GOOGLE_CLIENT_ID, scope: SCOPE, ux_mode: 'popup', select_account: !email, ...(email ? { login_hint: email } : {}),
+      callback: async (r) => {
+        rinnovoZitto = false;
+        if (r.error) return errore('Accesso non riuscito. Riprova.');
+        const x = await alGuardiano({ azione: 'codice', codice: r.code });
+        if (x?.stato !== 200) return errore('Accesso non riuscito. Riprova.');
+        const t = JSON.parse(x.testo);
+        entraGoogle({ ...t, scope: t.scope || r.scope }, t.refresh_token);
+      },
+      error_callback: erroreGoogle,
+    }).requestCode();
+    return;
+  }
   client ??= google.accounts.oauth2.initTokenClient({
     client_id: GOOGLE_CLIENT_ID,
     scope: SCOPE,
-    callback: async (r) => {
+    callback: (r) => {
       const zitto = rinnovoZitto; rinnovoZitto = false;
       if (r.error) return zitto ? disegnaCollegamento() : errore('Accesso non riuscito. Riprova.');
-      if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...SCOPE.split(' '))) avviso('Mancano dei permessi: senza, non posso inviare risposte o archiviare');
-      try {
-        let p;
-        for (let i = 0; i < 4; i++) {
-          const x = await fetch(API + '/profile', { headers: { Authorization: `Bearer ${r.access_token}` } });
-          if (x.status !== 429) { p = await x.json(); break; }
-          await new Promise((ok) => setTimeout(ok, 1000 * 2 ** i));
-        }
-        if (!p) throw new Error('Gmail è occupata: riprova tra un minuto.');
-        if (!p.emailAddress) throw new Error(p.error?.status === 'PERMISSION_DENIED' ? 'Hai tolto la spunta a un permesso: rientra e spunta tutto.' : (p.error?.message || ''));
-        conti.set(p.emailAddress, { token: r.access_token, scade: Date.now() + (r.expires_in - 60) * 1000 });
-        salvaAccesso(p.emailAddress, conti.get(p.emailAddress));
-        salvaConti([...elencoConti(), p.emailAddress]);
-        attivo = p.emailAddress;
-        avvia();
-      } catch (e) { errore('Non riesco a leggere il tuo indirizzo Gmail. ' + (e.message || 'Riprova.')); }
+      entraGoogle(r);
     },
-    error_callback: (e) => (rinnovoZitto ? (rinnovoZitto = false, disegnaCollegamento()) : errore(e.type === 'popup_closed' ? 'Hai chiuso la finestra di Google prima di finire.'
-      : e.type === 'popup_failed_to_open' ? `Il browser ha bloccato la finestra di Google. ${mobile ? 'Tocca Consenti sempre nel messaggio in basso' : 'Clicca l\'icona con la finestra barrata a destra dell\'indirizzo e scegli Consenti sempre'}, poi riprova.`
-      : 'Accesso non riuscito. Riprova.')),
+    error_callback: erroreGoogle,
   });
   // Account nuovo: Google fa scegliere. Account già noto: lo propone subito.
   client.requestAccessToken(email ? { hint: email, prompt: '' } : { prompt: 'select_account' });
+}
+async function entraGoogle(r, rinnovo = '') {
+  if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...SCOPE.split(' '))) avviso('Mancano dei permessi: senza, non posso inviare risposte o archiviare');
+  try {
+    let p;
+    for (let i = 0; i < 4; i++) {
+      const x = await fetch(API + '/profile', { headers: { Authorization: `Bearer ${r.access_token}` } });
+      if (x.status !== 429) { p = await x.json(); break; }
+      await new Promise((ok) => setTimeout(ok, 1000 * 2 ** i));
+    }
+    if (!p) throw new Error('Gmail è occupata: riprova tra un minuto.');
+    if (!p.emailAddress) throw new Error(p.error?.status === 'PERMISSION_DENIED' ? 'Hai tolto la spunta a un permesso: rientra e spunta tutto.' : (p.error?.message || ''));
+    conti.set(p.emailAddress, { token: r.access_token, scade: Date.now() + (r.expires_in - 60) * 1000 });
+    salvaAccesso(p.emailAddress, conti.get(p.emailAddress));
+    if (rinnovo) localStorage.setItem(`posta:${p.emailAddress}:rinnovo`, rinnovo);
+    salvaConti([...elencoConti(), p.emailAddress]);
+    attivo = p.emailAddress;
+    avvia();
+  } catch (e) { errore('Non riesco a leggere il tuo indirizzo Gmail. ' + (e.message || 'Riprova.')); }
 }
 function errore(t) { $('errore').textContent = t; if (!$('guscio').hidden) avviso(t); }
 // Per un account nuovo prima spiego l'avviso "app non verificata" di Google, poi apro l'accesso.
@@ -324,14 +355,17 @@ function mostraSalvate() {
   disegna();
 }
 // ---------- Rinnovo automatico dell'accesso ----------
-// Outlook: Microsoft dà un codice di rinnovo (valido 24 ore, si rinnova a ogni uso): Pilù rinnova da sola, senza finestre.
+// Con il codice di rinnovo Pilù rinnova da sola, senza finestre e anche quando riapri l'app dopo ore.
+// Outlook: lo dà Microsoft (valido 24 ore, si rinnova a ogni uso). Gmail: lo dà Google tramite il guardiano.
 const rinnoviMs = new Map();
 function rinnovaMs(email) {
   const rt = localStorage.getItem(`posta:${email}:rinnovo`);
-  if (DEMO || !rt || !MICROSOFT_CLIENT_ID || !navigator.onLine) return Promise.resolve(null);
+  if (DEMO || !rt || !navigator.onLine) return Promise.resolve(null);
   if (!rinnoviMs.has(email)) rinnoviMs.set(email, (async () => {
     try {
-      const r = await fetch(`${ms.MS_LOGIN}/token`, { method: 'POST', body: new URLSearchParams({ client_id: MICROSOFT_CLIENT_ID, grant_type: 'refresh_token', refresh_token: rt, scope: ms.MS_SCOPE }) }).then((x) => x.json());
+      let r;
+      if (èMs(email)) r = await fetch(`${ms.MS_LOGIN}/token`, { method: 'POST', body: new URLSearchParams({ client_id: MICROSOFT_CLIENT_ID, grant_type: 'refresh_token', refresh_token: rt, scope: ms.MS_SCOPE }) }).then((x) => x.json());
+      else { const x = await alGuardiano({ azione: 'rinnova', rinnovo: rt }); r = x?.stato === 200 ? JSON.parse(x.testo) : { error: x?.testo }; }
       if (!r.access_token) { if (r.error === 'invalid_grant') localStorage.removeItem(`posta:${email}:rinnovo`); return null; }
       if (r.refresh_token) localStorage.setItem(`posta:${email}:rinnovo`, r.refresh_token);
       conti.set(email, { token: r.access_token, scade: Date.now() + (r.expires_in - 60) * 1000 });
@@ -345,14 +379,14 @@ function rinnovaMs(email) {
 // (o è già scaduto), al tuo primo tocco nell'app Pilù chiede a Google un accesso nuovo: la finestra si apre e si chiude da sola.
 let rinnovoZitto = false, ultimoRinnovo = 0;
 document.addEventListener('click', (e) => {
-  if (DEMO || !attivo || èMs(attivo) || $('guscio').hidden || !navigator.onLine || e.target.closest('[data-ricollega]')) return;
+  if (DEMO || !attivo || èMs(attivo) || localStorage.getItem(`posta:${attivo}:rinnovo`) || $('guscio').hidden || !navigator.onLine || e.target.closest('[data-ricollega]')) return;
   if ((conti.get(attivo)?.scade || 0) - Date.now() > 10 * 6e4 || Date.now() - ultimoRinnovo < 2 * 6e4) return;
   ultimoRinnovo = Date.now();
   rinnovoZitto = true;
   chiediAccesso(attivo);
 }, true);
 // Outlook: controllo ogni minuto e quando riapri l'app.
-function rinnovaPrima() { for (const e of elencoConti()) if (èMs(e) && (conti.get(e)?.scade || 0) - Date.now() < 10 * 6e4) rinnovaMs(e); }
+function rinnovaPrima() { for (const e of elencoConti()) if ((conti.get(e)?.scade || 0) - Date.now() < 10 * 6e4) rinnovaMs(e); }
 setInterval(rinnovaPrima, 60e3);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) rinnovaPrima(); });
 
@@ -372,7 +406,8 @@ setInterval(disegnaCollegamento, 30e3);
 function scollega(email) {
   if (!confirm(`Scollegare ${email} da questo telefono?\n\nLe sue mail restano su ${nomePosta(email)}. Qui si cancellano firma, cose da fare e impostazioni di questo account.`)) return;
   const t = conti.get(email)?.token;
-  if (t && !DEMO && !èMs(email)) google.accounts.oauth2.revoke(t, () => {});
+  const rt = localStorage.getItem(`posta:${email}:rinnovo`);
+  if (!DEMO && !èMs(email)) for (const x of [t, rt]) if (x) google.accounts.oauth2.revoke(x, () => {});
   conti.delete(email);
   togliAccesso(email);
   if (localStorage.getItem(CHIAVE_ULTIMO) === email) localStorage.removeItem(CHIAVE_ULTIMO);
@@ -403,7 +438,7 @@ function disegnaConti() {
 async function gmail(percorso, opzioni = {}, tentativo = 0) {
   const { chi = attivo, ...richiesta } = opzioni;
   let t = tokenDi(chi);
-  if (èMs(chi) && (conti.get(chi)?.scade || 0) - Date.now() < 5 * 6e4) t = (await rinnovaMs(chi)) || t;
+  if ((conti.get(chi)?.scade || 0) - Date.now() < 5 * 6e4) t = (await rinnovaMs(chi)) || t;
   if (!t) throw new Error('scaduto');
   const outlook = èMs(chi);
   const headers = { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json', ...richiesta.headers };
@@ -1652,7 +1687,7 @@ function disegnaImpostazioni() {
       <input type="checkbox" id="autoRisposta" ${leggi('auto', false) ? 'checked' : ''}><span class="levetta" aria-hidden="true"></span>
       <span><b>Prepara le risposte in bozza</b><span class="sec piccolo">Quando arriva una mail che aspetta una risposta, scrivo la bozza in ${nomePosta()} con il tono giusto e ti avviso con una notifica. Non invio mai niente da solo: controlli e invii tu.</span></span>
     </label>
-    <p class="nota" style="margin-top:8px">Funziona mentre Pilù è aperta, anche in secondo piano. L'accesso a ${nomeServizio()} si rinnova da solo${èMs() ? '' : ' al primo tocco nell\'app'}.</p>
+    <p class="nota" style="margin-top:8px">Funziona mentre Pilù è aperta, anche in secondo piano. L'accesso a ${nomeServizio()} si rinnova da solo${èMs() || localStorage.getItem(chiave('rinnovo')) ? '' : ' al primo tocco nell\'app'}.</p>
 
     <h2 class="sezione">La tua firma <span class="quanti">per ${esc(attivo)}</span></h2>
     <form id="formFirma" class="riga-form colonna">
@@ -2168,7 +2203,7 @@ if (elencoConti().length) {
   attivo = elencoConti().includes(ultimo) ? ultimo : elencoConti()[0];
   if (DEMO) conti.set(attivo, { token: 'prova', scade: Infinity });
   piluPronto.then(async () => {
-    if (!DEMO && !tokenAttivo() && èMs(attivo)) await rinnovaMs(attivo);
+    if (!DEMO && !tokenAttivo()) await rinnovaMs(attivo);
     const online = DEMO || tokenAttivo();
     if (leggi('elenco', null) || !online) mostraSalvate(); // con l'elenco salvato si vede subito; senza, Pilù mostra che sta ritirando la posta
     if (online) avvia({ conIntro: false });

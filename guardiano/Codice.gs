@@ -11,6 +11,7 @@ var DEMO_AL_GIORNO = 60; // richieste al giorno in tutto per la prova senza acco
 function doPost(e) {
   try {
     var d = JSON.parse(e.postData.contents);
+    if (d.azione) return accessoGmail(d);
     var percorso = String(d.percorso || '');
     // solo l'elenco dei modelli e i riassunti: nient'altro passa
     if (percorso !== '/models?pageSize=200' && !/^\/models\/gemini-[\w.-]+:generateContent$/.test(percorso)) return risposta(400, 'percorso');
@@ -77,4 +78,24 @@ function accesso() {
 function prova() {
   var r = UrlFetchApp.fetch(GEMINI + '/models?pageSize=1', { headers: accesso(), muteHttpExceptions: true });
   Logger.log('Gemini risponde: ' + r.getResponseCode() + ' ' + r.getContentText().slice(0, 300));
+}
+
+// ---------- Accesso Gmail che si rinnova da solo ----------
+// Google dà il codice di rinnovo solo a chi ha il segreto del client: il segreto sta qui, nelle Proprietà
+// dello script (GOOGLE_SECRET), mai nel codice e mai sul telefono. Il guardiano non salva niente:
+// scambia il codice di Google e rinnova l'accesso, poi dimentica.
+function accessoGmail(d) {
+  var segreto = PropertiesService.getScriptProperties().getProperty('GOOGLE_SECRET');
+  if (d.azione === 'stato') return risposta(200, segreto ? 'si' : 'no');
+  if (!segreto) return risposta(503, 'nosegreto');
+  var dati = { client_id: GOOGLE_CLIENT_ID, client_secret: segreto };
+  if (d.azione === 'codice') { dati.grant_type = 'authorization_code'; dati.code = String(d.codice || ''); dati.redirect_uri = 'postmessage'; }
+  else if (d.azione === 'rinnova') { dati.grant_type = 'refresh_token'; dati.refresh_token = String(d.rinnovo || ''); }
+  else return risposta(400, 'azione');
+  if (!(dati.code || dati.refresh_token) || String(dati.code || dati.refresh_token).length > 2000) return risposta(400, 'vuoto');
+  if (!conta('g' + (dati.code || dati.refresh_token).slice(-40), 200)) return risposta(429, 'limite di oggi');
+  var r = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', { method: 'post', payload: dati, muteHttpExceptions: true });
+  var j = JSON.parse(r.getContentText());
+  if (!j.access_token) return risposta(r.getResponseCode(), j.error || 'errore');
+  return risposta(200, JSON.stringify({ access_token: j.access_token, expires_in: j.expires_in, refresh_token: j.refresh_token || '', scope: j.scope || '' }));
 }
