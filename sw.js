@@ -1,5 +1,5 @@
 // Tiene in cache solo i file dell'app; le mail non vengono mai salvate.
-const CACHE = 'posta-v52';
+const CACHE = 'posta-v53';
 // A ogni versione: cambia anche ?v= in index.html (style.css, app.js) e in app.js (rules.js), così il browser non mescola file vecchi e nuovi.
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'rules.js', 'config.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon.svg', 'piccio.svg', 'privacy.html'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))));
