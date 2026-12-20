@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=70';
-import * as ms from './outlook.js?v=70';
-import * as ai from './gemini.js?v=70';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=70';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=71';
+import * as ms from './outlook.js?v=71';
+import * as ai from './gemini.js?v=71';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter, priorita } from './rules.js?v=71';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -911,7 +911,7 @@ function disegnaPosta(r = riassunto(messaggi, leggi('persone', []), new Date(), 
 const VISTE = {
   importanti: ['Importanti', 'Le mail degli ultimi 7 giorni, le più importanti in alto. Tocca una mail per leggerla e rispondere'],
   recenti: ['Più recenti', 'Tutte le mail degli ultimi 7 giorni, in ordine di arrivo'],
-  rispondere: ['Da rispondere', 'Le persone che aspettano una tua risposta'],
+  rispondere: ['Da rispondere', 'Chi ti aspetta da più tempo è in alto'],
   nonlette: ['Non lette', 'Le mail che non hai ancora aperto, le più importanti in alto'],
 };
 const VUOTI = {
@@ -922,7 +922,9 @@ const VUOTI = {
 const vistaPosta = () => (VISTE[leggi('vista', '')] ? leggi('vista', '') : 'importanti');
 function inVista(k, r) {
   if (k === 'recenti') return [...r.ordinati].sort((a, b) => b.date - a.date);
-  if (k === 'rispondere') return r.daRispondere.filter((m) => !m.risposto);
+  // chi aspetta da più tempo in alto, con quanti giorni sono passati
+  if (k === 'rispondere') return r.daRispondere.filter((m) => !m.risposto).sort((a, b) => a.date - b.date)
+    .map((m) => { const g = giorniDa(m); return g ? { ...m, motivi: [g === 1 ? 'aspetta da ieri' : `aspetta da ${g} giorni`, ...(m.motivi || []).filter((x) => !/aspetta/.test(x))] } : m; });
   if (k === 'nonlette') return r.ordinati.filter((m) => m.labels.includes('UNREAD'));
   return r.ordinati;
 }
