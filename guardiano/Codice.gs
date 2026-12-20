@@ -27,9 +27,9 @@ function doPost(e) {
       muteHttpExceptions: true,
     });
     var codice = r.getResponseCode();
-    // Gemini pieno o fuori servizio: risponde Mistral, se c'è la sua chiave (MISTRAL_KEY nelle Proprietà dello script).
+    // Gemini pieno o fuori servizio: risponde Groq, se c'è la sua chiave (GROQ_KEY nelle Proprietà dello script).
     if ((codice === 429 || codice >= 500) && d.corpo && percorso.indexOf(':generateContent') > 0) {
-      var riserva = conMistral(d.corpo);
+      var riserva = conRiserva(d.corpo);
       if (riserva) return risposta(200, riserva);
     }
     return risposta(codice, r.getContentText());
@@ -106,28 +106,32 @@ function accessoGmail(d) {
   return risposta(200, JSON.stringify({ access_token: j.access_token, expires_in: j.expires_in, refresh_token: j.refresh_token || '', scope: j.scope || '' }));
 }
 
-// ---------- Riserva: Mistral (piano gratuito) ----------
-// Riceve la stessa richiesta fatta a Gemini e risponde nello stesso formato di Gemini, così l'app non cambia.
-function conMistral(corpo) {
-  var chiave = PropertiesService.getScriptProperties().getProperty('MISTRAL_KEY');
+// ---------- Riserva: Groq (piano gratuito, senza carta) ----------
+// Risponde nel formato di Gemini, così l'app non vede differenze.
+function conRiserva(corpo) {
+  var chiave = PropertiesService.getScriptProperties().getProperty('GROQ_KEY');
   if (!chiave) return null;
   try {
     var g = JSON.parse(corpo);
     var testo = (g.contents || []).map(function (c) { return (c.parts || []).map(function (p) { return p.text || ''; }).join(''); }).join('\n');
     var schema = g.generationConfig && g.generationConfig.responseSchema;
     if (schema) testo += '\n\nRispondi solo con un oggetto JSON valido che segue questo schema (i tipi sono in maiuscolo): ' + JSON.stringify(schema);
-    var r = UrlFetchApp.fetch('https://api.mistral.ai/v1/chat/completions', {
+    var r = UrlFetchApp.fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'post', contentType: 'application/json', muteHttpExceptions: true,
       headers: { Authorization: 'Bearer ' + chiave },
-      payload: JSON.stringify({ model: 'mistral-small-latest', temperature: 0.3, messages: [{ role: 'user', content: testo }], response_format: schema ? { type: 'json_object' } : undefined }),
+      payload: JSON.stringify({ model: 'llama-3.3-70b-versatile', temperature: 0.3, messages: [{ role: 'user', content: testo }], response_format: schema ? { type: 'json_object' } : undefined }),
     });
     if (r.getResponseCode() !== 200) return null;
     var out = JSON.parse(r.getContentText()).choices[0].message.content;
-    return JSON.stringify({ candidates: [{ content: { parts: [{ text: out }] } }], riserva: 'mistral' });
+    return JSON.stringify({ candidates: [{ content: { parts: [{ text: out }] } }], riserva: 'groq' });
   } catch (e) { return null; }
 }
 
-// Da lanciare dall'editor dopo aver messo MISTRAL_KEY: controlla che Mistral risponda.
-function provaMistral() {
-  Logger.log(conMistral(JSON.stringify({ contents: [{ parts: [{ text: 'Rispondi con la parola: pronto' }] }] })) || 'Mistral non risponde: controlla MISTRAL_KEY');
+// Da lanciare dall'editor dopo aver messo GROQ_KEY: controlla che Groq risponda.
+function provaRiserva() {
+  var chiave = PropertiesService.getScriptProperties().getProperty('GROQ_KEY');
+  if (!chiave) return Logger.log('GROQ_KEY manca nelle Proprietà dello script');
+  var r = UrlFetchApp.fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + chiave },
+    payload: JSON.stringify({ model: 'llama-3.3-70b-versatile', messages: [{ role: 'user', content: 'Rispondi con la parola: pronto' }] }) });
+  Logger.log('Groq risponde ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 300));
 }
