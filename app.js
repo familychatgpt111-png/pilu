@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=59';
-import * as ms from './outlook.js?v=59';
-import * as ai from './gemini.js?v=59';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=59';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=60';
+import * as ms from './outlook.js?v=60';
+import * as ai from './gemini.js?v=60';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=60';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -57,10 +57,15 @@ async function aiPronta() {
   if (!AI_GUARDIANO || Date.now() < pausaAI || !navigator.onLine) return null;
   const chiave = { guardiano: AI_GUARDIANO, token: DEMO ? '' : tokenAttivo(), tipo: DEMO ? 'demo' : èMs() ? 'ms' : 'google' };
   if (!DEMO && !chiave.token) return null; // accesso scaduto: il guardiano non mi farebbe passare
+  // La lista dei modelli si rinnova una volta al giorno (i modelli cambiano). Se il guardiano è lento a partire,
+  // non si spegne l'AI per mezz'ora: si usa una lista sicura e si riprova più tardi.
   let modello = localStorage.getItem('pilu:modelli');
-  if (!modello) {
-    try { modello = await ai.modelloPer(chiave); localStorage.setItem('pilu:modelli', modello); }
-    catch { pausaAI = Date.now() + 30 * 6e4; return null; }
+  if (!modello || Date.now() - Number(localStorage.getItem('pilu:modelliQuando') || 0) > 864e5) {
+    try { modello = await ai.modelloPer(chiave); localStorage.setItem('pilu:modelli', modello); localStorage.setItem('pilu:modelliQuando', String(Date.now())); }
+    catch (e) {
+      if (e.message === 'chiave') { pausaAI = Date.now() + 5 * 6e4; return null; }
+      modello ||= 'gemini-2.5-flash,gemini-2.5-flash-lite';
+    }
   }
   return { chiave, modello };
 }
