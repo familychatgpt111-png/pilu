@@ -26,7 +26,13 @@ function doPost(e) {
       payload: d.corpo || undefined,
       muteHttpExceptions: true,
     });
-    return risposta(r.getResponseCode(), r.getContentText());
+    var codice = r.getResponseCode();
+    // Gemini pieno o fuori servizio: risponde Mistral, se c'è la sua chiave (MISTRAL_KEY nelle Proprietà dello script).
+    if ((codice === 429 || codice >= 500) && d.corpo && percorso.indexOf(':generateContent') > 0) {
+      var riserva = conMistral(d.corpo);
+      if (riserva) return risposta(200, riserva);
+    }
+    return risposta(codice, r.getContentText());
   } catch (err) {
     return risposta(500, String(err));
   }
@@ -98,4 +104,30 @@ function accessoGmail(d) {
   var j = JSON.parse(r.getContentText());
   if (!j.access_token) return risposta(r.getResponseCode(), j.error || 'errore');
   return risposta(200, JSON.stringify({ access_token: j.access_token, expires_in: j.expires_in, refresh_token: j.refresh_token || '', scope: j.scope || '' }));
+}
+
+// ---------- Riserva: Mistral (piano gratuito) ----------
+// Riceve la stessa richiesta fatta a Gemini e risponde nello stesso formato di Gemini, così l'app non cambia.
+function conMistral(corpo) {
+  var chiave = PropertiesService.getScriptProperties().getProperty('MISTRAL_KEY');
+  if (!chiave) return null;
+  try {
+    var g = JSON.parse(corpo);
+    var testo = (g.contents || []).map(function (c) { return (c.parts || []).map(function (p) { return p.text || ''; }).join(''); }).join('\n');
+    var schema = g.generationConfig && g.generationConfig.responseSchema;
+    if (schema) testo += '\n\nRispondi solo con un oggetto JSON valido che segue questo schema (i tipi sono in maiuscolo): ' + JSON.stringify(schema);
+    var r = UrlFetchApp.fetch('https://api.mistral.ai/v1/chat/completions', {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + chiave },
+      payload: JSON.stringify({ model: 'mistral-small-latest', temperature: 0.3, messages: [{ role: 'user', content: testo }], response_format: schema ? { type: 'json_object' } : undefined }),
+    });
+    if (r.getResponseCode() !== 200) return null;
+    var out = JSON.parse(r.getContentText()).choices[0].message.content;
+    return JSON.stringify({ candidates: [{ content: { parts: [{ text: out }] } }], riserva: 'mistral' });
+  } catch (e) { return null; }
+}
+
+// Da lanciare dall'editor dopo aver messo MISTRAL_KEY: controlla che Mistral risponda.
+function provaMistral() {
+  Logger.log(conMistral(JSON.stringify({ contents: [{ parts: [{ text: 'Rispondi con la parola: pronto' }] }] })) || 'Mistral non risponde: controlla MISTRAL_KEY');
 }
