@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=65';
-import * as ms from './outlook.js?v=65';
-import * as ai from './gemini.js?v=65';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=65';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=66';
+import * as ms from './outlook.js?v=66';
+import * as ai from './gemini.js?v=66';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=66';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -683,6 +683,31 @@ async function aggiornaPosta() {
   setTimeout(() => { tirare('esce', '', 0); setTimeout(() => { tirare('via'); aggiornando = false; }, 300); }, 1500);
 }
 $('aggiorna').onclick = aggiornaPosta;
+// Mail nuove quasi subito: ogni 20 secondi, con l'app aperta, chiedo a Gmail o Outlook solo un segno leggerissimo
+// (non tutta la posta). Se è cambiato, aggiorno in silenzio e ti avviso. Ad app chiusa il telefono ferma Pilù.
+let segnoVisto = '';
+async function segnoPosta() {
+  if (èMs()) { const { value = [] } = await gmail('/mailFolders/inbox/messages?$top=1&$select=id&$orderby=receivedDateTime desc'); return value[0]?.id || ''; }
+  return String((await gmail('/profile')).historyId || '');
+}
+async function guardaNuove() {
+  if (DEMO || document.hidden || aggiornando || !navigator.onLine || $('guscio').hidden || !tokenAttivo()) return;
+  const per = attivo;
+  const s = await segnoPosta().catch(() => '');
+  if (!s || attivo !== per) return;
+  if (!segnoVisto.startsWith(per + '|')) { segnoVisto = per + '|' + s; return; }
+  if (segnoVisto === per + '|' + s || aperta !== null || document.querySelector('dialog[open]')) return; // con una mail aperta aspetto che finisci
+  aggiornando = true;
+  const prima = new Set(messaggi.map((m) => m.id));
+  const ok = await avvia().catch(() => false);
+  aggiornando = false;
+  if (!ok || attivo !== per) return;
+  segnoVisto = per + '|' + s;
+  const nuove = messaggi.filter((m) => !prima.has(m.id) && !m.lastFromMe);
+  if (nuove.length) avviso(nuove.length === 1 ? `Nuova mail da ${nome(nuove[0])}` : `Sono arrivate ${nuove.length} mail nuove`);
+}
+setInterval(guardaNuove, 20e3);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(guardaNuove, 1500); });
 (() => {
   let y0 = null, x0 = 0, tira = 0;
   const libero = () => !$('guscio').hidden && scrollY <= 0 && aperta === null && !document.querySelector('dialog[open]') && !aggiornando;
