@@ -1,7 +1,7 @@
-import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=64';
-import * as ms from './outlook.js?v=64';
-import * as ai from './gemini.js?v=64';
-import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=64';
+import { GOOGLE_CLIENT_ID, MICROSOFT_CLIENT_ID, AI_GUARDIANO } from './config.js?v=65';
+import * as ms from './outlook.js?v=65';
+import * as ai from './gemini.js?v=65';
+import { automatica, straniera, serveRisposta, efficienza, riassuntoMail, estrai, sollecito, giorniDa, riassunto, attivita, suggerimenti, registro, componi, consiglioOrario, altriDestinatari, aspettaRisposta, b64, corpoMime, serveFuoriPosto, isNewsletter } from './rules.js?v=65';
 
 // Permessi: leggere e segnare come lette/archiviare (modify) + inviare le risposte che l'utente conferma.
 // L'accesso di Google resta solo su questo dispositivo e scade da solo dopo circa un'ora. Non c'è nessun server: i dati vanno solo tra questo dispositivo e Google.
@@ -177,7 +177,7 @@ let client;
 // Il guardiano (lo stesso dei riassunti) sa rinnovare l'accesso Gmail solo se ha il segreto di Google: lo chiedo una volta al giorno.
 const alGuardiano = (dati) => (AI_GUARDIANO ? fetch(AI_GUARDIANO, { method: 'POST', body: JSON.stringify(dati) }).then((x) => x.json()).catch(() => null) : Promise.resolve(null));
 let puòRinnovare = localStorage.getItem('pilu:rinnovoGoogle') || 'no';
-if (!DEMO && Date.now() - Number(localStorage.getItem('pilu:rinnovoGoogleQuando') || 0) > 864e5) {
+if (!DEMO && (puòRinnovare !== 'si' || Date.now() - Number(localStorage.getItem('pilu:rinnovoGoogleQuando') || 0) > 864e5)) {
   alGuardiano({ azione: 'stato' }).then((x) => {
     if (x?.stato !== 200) return;
     puòRinnovare = x.testo;
